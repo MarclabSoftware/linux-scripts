@@ -10,6 +10,22 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+usage() {
+    cat <<'HELP'
+Usage: update_arch.sh [--check-config] [--skip-backup]
+Update Arch packages with pacman as root. The sidecar controls optional backup,
+EEPROM, journal and Docker maintenance. Docker pruning is opt-in.
+  --check-config  Validate settings and configured backup paths before an update.
+  --skip-backup   Skip the configuration archive for this run.
+Configuration: update_arch.env or SYSTEM_UPDATE_ENV_FILE.
+HELP
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    usage
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly DEFAULT_ENV_FILE="${SCRIPT_DIR}/update_arch.env"
@@ -176,7 +192,7 @@ while [[ $# -gt 0 ]]; do
         --check-config) check_config=true ;;
         --skip-backup) skip_backup=true ;;
         --help | -h)
-            printf 'Usage: update_arch.sh [--check-config] [--skip-backup]\n'
+            usage
             exit 0
             ;;
         *) die "unknown argument: $1" ;;
