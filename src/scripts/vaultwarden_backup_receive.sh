@@ -77,7 +77,7 @@ if [[ "${check_config}" == true ]]; then
     exit 0
 fi
 
-for command_name in awk flock sha256sum sqlite3 stat tar; do
+for command_name in awk cmp find flock sort xargs sha256sum sqlite3 stat tar; do
     require_command "${command_name}"
 done
 if [[ -n "${STANDBY_MOUNT}" ]]; then
@@ -128,13 +128,11 @@ snapshot_id="$(<"${incoming}/SNAPSHOT_ID")"
 [[ -f "${incoming}/data/db.sqlite3" ]] || die "snapshot database is missing"
 compgen -G "${incoming}/data/rsa_key*" >/dev/null || die "snapshot RSA keys are missing"
 
-awk '
-    NF != 2 || $1 !~ /^[0-9a-f]{64}$/ || $2 !~ /^data\// ||
-    $2 ~ /(^|\/)\.\.(\/|$)/ { exit 1 }
-' "${incoming}/SHA256SUMS" || die "checksum manifest is invalid"
+# Recreate the sender's manifest from the extracted tree. This also covers
+# unlisted files and GNU sha256sum's escaping of unusual filenames.
 (
-    cd -- "${incoming}"
-    sha256sum --check --strict SHA256SUMS >/dev/null
+    cd -- "${incoming}" || exit 1
+    find data -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | cmp -s -- SHA256SUMS -
 ) || die "snapshot checksum verification failed"
 database_check="$(sqlite3 "${incoming}/data/db.sqlite3" 'PRAGMA integrity_check;')"
 [[ "${database_check}" == "ok" ]] || die "snapshot failed SQLite integrity_check"

@@ -133,7 +133,9 @@ prepare_case() {
     printf '20260905T000000Z\n' >"${snapshot}/SNAPSHOT_ID"
     (
         cd -- "${snapshot}"
-        sha256sum data/* >SHA256SUMS
+        printf 'attachment\n' >'data/file with spaces'
+        printf 'escaped name\n' >$'data/file\nwith newline'
+        find data -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum >SHA256SUMS
     )
     ln -s snapshots/20260905T000000Z "${VAULTWARDEN_BACKUP_ROOT}/latest"
     : >"${PROBE_ROOT}/commands"
@@ -147,15 +149,20 @@ expect_restore_failure() {
     fi
 }
 
-for mode in receive_error receive_running receive_stopped; do
+for mode in receive_error receive_running receive_stopped receive_unlisted; do
     prepare_case "${mode}" "${mode}"
     [[ "${mode}" != receive_stopped ]] || PREVIOUS_RUNNING=false
+    [[ "${mode}" != receive_unlisted ]] || touch "${snapshot}/data/unlisted"
     tar -C "${snapshot}" -czf "${PROBE_ROOT}/snapshot.tar.gz" SNAPSHOT_ID SHA256SUMS data
     rm -rf -- "${VAULTWARDEN_BACKUP_ROOT}/snapshots" "${VAULTWARDEN_BACKUP_ROOT}/latest"
     status=0
     "${REPO_ROOT}/src/scripts/vaultwarden_backup_receive.sh" \
         <"${PROBE_ROOT}/snapshot.tar.gz" >"${PROBE_ROOT}/output" 2>&1 || status=$?
-    if [[ "${mode}" == receive_error ]]; then
+    if [[ "${mode}" == receive_unlisted ]]; then
+        ((status != 0))
+        [[ ! -e "${snapshot}" ]]
+        grep -Fq "checksum verification failed" "${PROBE_ROOT}/output"
+    elif [[ "${mode}" == receive_error ]]; then
         ((status != 0))
     else
         ((status == 0))
