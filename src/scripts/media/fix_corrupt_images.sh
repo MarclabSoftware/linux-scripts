@@ -10,6 +10,17 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: fix_corrupt_images.sh DIRECTORY | --check-config
+Scan images recursively and repair files that fail decoding. Successful repairs
+keep a .CORRUPT copy by default. Review MEDIA_KEEP_CORRUPT_ORIGINAL and
+MEDIA_MARK_UNREPAIRABLE before a run. Use --check-config to validate settings.
+Configuration: media_tools.env or MEDIA_ENV_FILE.
+HELP
+    exit 0
+fi
+
 MEDIA_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly MEDIA_SCRIPT_DIR
 # shellcheck source=src/scripts/media/media_common.sh
@@ -114,10 +125,6 @@ case "${1:-}" in
         (($# == 1)) || media_die "--check-config accepts no additional arguments"
         validate_config
         printf 'fix_corrupt_images configuration is valid\n'
-        exit 0
-        ;;
-    --help | -h)
-        printf 'Usage: fix_corrupt_images.sh DIRECTORY\n'
         exit 0
         ;;
     *) ;;

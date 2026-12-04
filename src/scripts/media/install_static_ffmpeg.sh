@@ -10,6 +10,16 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: install_static_ffmpeg.sh [--check-config]
+Install checksum-verified static FFmpeg binaries as root (default /usr/local/bin).
+Use --check-config to check the target and URLs before downloading or installing.
+Configuration: install_static_ffmpeg.env or FFMPEG_INSTALL_ENV_FILE.
+HELP
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly DEFAULT_ENV_FILE="${SCRIPT_DIR}/install_static_ffmpeg.env"
@@ -85,12 +95,6 @@ case "${1:-}" in
         (($# == 1)) || die "--check-config accepts no additional arguments"
         validate_config
         printf 'install_static_ffmpeg configuration is valid\n'
-        exit 0
-        ;;
-    --help | -h)
-        printf '%s\n' \
-            'Usage: sudo install_static_ffmpeg.sh [--check-config]' \
-            'Configuration: install_static_ffmpeg.env beside the script.'
         exit 0
         ;;
     "")
