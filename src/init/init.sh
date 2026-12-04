@@ -134,39 +134,33 @@ for flag_name in "${INIT_FLAGS[@]}"; do
     esac
 done
 
+# Check enabled modules before the first package update. Explicit imports keep
+# the configuration flag, packaged file and validator together for static analysis.
 if [[ "${CONFIG_INIT_RFKILL}" == true ]]; then
-    # Validate optional module inputs before --check-config can return and
-    # before a real provisioning run performs the mandatory system update.
     # shellcheck source=scripts/rfkill.sh
     . "${SCRIPT_D}/scripts/rfkill.sh"
     validateRfkillTargets "${CONFIG_RFKILL_TARGETS:-}"
 fi
 
 if [[ "${CONFIG_INIT_JOURNAL_LIMIT}" == true ]]; then
-    # Validate journal limits before --check-config can return and before a
-    # provisioning run performs the mandatory system update.
     # shellcheck source=scripts/journal_limit.sh
     . "${SCRIPT_D}/scripts/journal_limit.sh"
     validateJournalLimits
 fi
 
 if [[ "${CONFIG_INIT_MEMORY_CONFIGURE}" == true ]]; then
-    # Validate swap policy and zram-generator inputs before the mandatory
-    # package update or any host configuration change.
     # shellcheck source=scripts/memory.sh
     . "${SCRIPT_D}/scripts/memory.sh"
     validateMemoryConfiguration
 fi
 
 if [[ "${CONFIG_INIT_RPI_EEPROM_UPDATE}" == true ]]; then
-    # Validate the release track before the mandatory package update.
     # shellcheck source=scripts/rpi_eeprom.sh
     . "${SCRIPT_D}/scripts/rpi_eeprom.sh"
     validateRpiEepromConfiguration
 fi
 
 if [[ "${CONFIG_INIT_RPI_BOOT_CONFIGURE}" == true ]]; then
-    # Validate every firmware line before changing the host.
     # shellcheck source=scripts/rpi_boot_config.sh
     . "${SCRIPT_D}/scripts/rpi_boot_config.sh"
     validateRpiBootConfiguration
@@ -181,37 +175,31 @@ if [[ "${CONFIG_INIT_USER_ADD_TO_GROUPS}" == true ]]; then
 fi
 
 if [[ "${CONFIG_INIT_NETWORK_CONFIGURE}" == true ]]; then
-    # Validate host-specific forwarding and port policy before changing the
-    # host or checking runtime kernel support.
     # shellcheck source=scripts/network.sh
     . "${SCRIPT_D}/scripts/network.sh"
     validateNetworkConfiguration
 fi
 
 if [[ "${CONFIG_INIT_FSTRIM_ENABLE}" == true ]]; then
-    # Validate optional USB bridge quirks before changing the host.
     # shellcheck source=scripts/fstrim.sh
     . "${SCRIPT_D}/scripts/fstrim.sh"
     validateFstrimConfiguration
 fi
 
 if [[ "${CONFIG_INIT_NTP_CUSTOMIZATION}" == true ]]; then
-    # Validate the selected time daemon and its sources before package changes.
     # shellcheck source=scripts/ntp.sh
     . "${SCRIPT_D}/scripts/ntp.sh"
     validateNtpConfiguration
 fi
 
 if [[ "${CONFIG_INIT_SYSTEMD_RESOLVED_CONFIGURE}" == true ]]; then
-    # Validate resolver policy and resolv.conf mode before changing the host.
     # shellcheck source=scripts/systemd_resolved.sh
     . "${SCRIPT_D}/scripts/systemd_resolved.sh"
     validateSystemdResolvedConfiguration
 fi
 
 if [[ "${CONFIG_INIT_DOCKER_DAEMON_CONFIGURE}" == true ]]; then
-    # Validate daemon policy before package changes. dockerd performs the
-    # authoritative validation after Docker has been installed in phase one.
+    # dockerd performs its native validation after Docker is installed.
     # shellcheck source=scripts/docker_daemon.sh
     . "${SCRIPT_D}/scripts/docker_daemon.sh"
     validateDockerDaemonConfiguration
@@ -220,51 +208,44 @@ if [[ "${CONFIG_INIT_DOCKER_DAEMON_CONFIGURE}" == true ]]; then
 fi
 
 if [[ "${CONFIG_INIT_DOCKER_LOGIN}" == true ]]; then
-    # Validate the registry target before the mandatory system update. Login
-    # itself remains a phase-two interactive operation after the reboot.
+    # Registry login is interactive in phase two, after reboot.
     # shellcheck source=scripts/docker_login.sh
     . "${SCRIPT_D}/scripts/docker_login.sh"
     validateDockerLoginConfiguration
 fi
 
 if [[ "${CONFIG_INIT_DOCKER_NETWORK_ADD_CUSTOM_BRIDGE}" == true ]]; then
-    # Validate the Docker object name before the mandatory system update.
     # shellcheck source=scripts/docker_custom_bridge.sh
     . "${SCRIPT_D}/scripts/docker_custom_bridge.sh"
     validateCustomDockerBridgeConfiguration
 fi
 
 if [[ "${CONFIG_INIT_SSH_KEYS_ADD}" == true ]]; then
-    # Validate public keys before the mandatory update or any host change.
     # shellcheck source=scripts/ssh_add_keys.sh
     . "${SCRIPT_D}/scripts/ssh_add_keys.sh"
     validateSSHKeyConfiguration
 fi
 
 if [[ "${CONFIG_INIT_SSH_HOSTS_ADD}" == true ]]; then
-    # Validate the trusted host-key inventory before installing it globally.
     # shellcheck source=scripts/ssh_add_hosts.sh
     . "${SCRIPT_D}/scripts/ssh_add_hosts.sh"
     validateSSHKnownHostsConfiguration
 fi
 
 if [[ "${CONFIG_INIT_SSH_HARDENING}" == true ]]; then
-    # Validate host-specific SSH policy before changing the host.
     # shellcheck source=scripts/ssh_hardening.sh
     . "${SCRIPT_D}/scripts/ssh_hardening.sh"
     validateSSHHardeningConfiguration
 fi
 
 if [[ "${CONFIG_INIT_BACKUP_RESTORE}" == true ]]; then
-    # Validate restore paths before the mandatory system update. Archive
-    # contents are inspected immediately before phase-two extraction.
+    # Archive contents are inspected immediately before phase-two extraction.
     # shellcheck source=scripts/backup_restore.sh
     . "${SCRIPT_D}/scripts/backup_restore.sh"
     validateBackupRestoreConfiguration
 fi
 if [[ "${CONFIG_INIT_DOCKER_COMPOSE_START}" == true ]]; then
-    # Validate the Compose path before the mandatory system update. The file
-    # and Docker daemon are checked immediately before phase-two startup.
+    # The Compose file and daemon are checked again at phase-two startup.
     # shellcheck source=scripts/docker_compose_start.sh
     . "${SCRIPT_D}/scripts/docker_compose_start.sh"
     validateDockerComposeConfiguration
