@@ -167,10 +167,20 @@ def validate(
 def main() -> int:
     """Validate metadata and perform a strict decode of the completed output."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source")
-    parser.add_argument("output")
-    parser.add_argument("--double-video", action="append", type=int, default=[])
-    parser.add_argument("--infer-bob", action="store_true")
+    parser.add_argument("source", help="original media file used as the reference")
+    parser.add_argument("output", help="candidate output to probe and decode")
+    parser.add_argument(
+        "--double-video",
+        action="append",
+        type=int,
+        default=[],
+        help="zero-based video stream index with doubled frame rate (repeatable for bob)",
+    )
+    parser.add_argument(
+        "--infer-bob",
+        action="store_true",
+        help="allow frame doubling when verifying an archived source against an existing MP4",
+    )
     args = parser.parse_args()
     try:
         source, output = probe(args.source), probe(args.output)

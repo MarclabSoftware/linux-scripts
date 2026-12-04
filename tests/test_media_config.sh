@@ -30,6 +30,16 @@ if MEDIA_ENV_FILE="${invalid_env}" \
     exit 1
 fi
 
+# The configuration check must reject a suffix that the live scan would reject.
+for script_name in convert_to_mp4.sh archive_source_files.sh; do
+    if MEDIA_ENV_FILE=/nonexistent MEDIA_SOURCE_EXTENSIONS='avi *.mkv' \
+        "${MEDIA_DIR}/${script_name}" --check-config >"${TEST_DIR}/suffix.log" 2>&1; then
+        printf '%s accepted an invalid source suffix\n' "${script_name}" >&2
+        exit 1
+    fi
+    grep -Fq 'invalid source extension' "${TEST_DIR}/suffix.log"
+done
+
 scan_dir="${TEST_DIR}/scan"
 archive_dir="${TEST_DIR}/archive"
 mkdir -p -- "${scan_dir}/nested"

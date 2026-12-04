@@ -10,21 +10,30 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+usage() {
+    cat <<'HELP'
+Usage: archive_source_files.sh [--dry-run] SCAN_DIR ARCHIVE_DIR
+       archive_source_files.sh --check-config
+Preview eligible names with --dry-run. A real run validates the sibling MP4,
+verifies the archived copy, then removes the source. ARCHIVE_DIR must be outside
+SCAN_DIR. Configuration: media_tools.env or MEDIA_ENV_FILE.
+HELP
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    usage
+    exit 0
+fi
+
 MEDIA_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly MEDIA_SCRIPT_DIR
 # shellcheck source=src/scripts/media/media_common.sh
 source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
-SOURCE_EXTENSIONS="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv m4v asf webm ts mxf mod tod ogv}"
+declare -a find_args=()
 DRY_RUN=0
 trap cleanup EXIT
-
-usage() {
-    printf '%s\n' \
-        'Usage: archive_source_files.sh [--dry-run] SCAN_DIR ARCHIVE_DIR' \
-        '       archive_source_files.sh --check-config'
-}
 
 archive_file() {
     local source_file="$1"
@@ -79,8 +88,7 @@ while (($# > 0)); do
         --dry-run) DRY_RUN=1 ;;
         --check-config)
             (($# == 1)) || media_die "--check-config accepts no additional arguments"
-            [[ -n "${SOURCE_EXTENSIONS//[[:space:]]/}" ]] ||
-                media_die "MEDIA_SOURCE_EXTENSIONS must not be empty"
+            media_source_patterns find_args
             printf 'archive_source_files configuration is valid\n'
             exit 0
             ;;
@@ -102,10 +110,8 @@ done
     usage >&2
     exit 2
 }
-media_validate_boolean DRY_RUN "${DRY_RUN}"
-[[ -n "${SOURCE_EXTENSIONS//[[:space:]]/}" ]] ||
-    media_die "MEDIA_SOURCE_EXTENSIONS must not be empty"
 
+media_source_patterns find_args
 for command_name in find realpath; do
     media_require_command "${command_name}"
 done
@@ -123,21 +129,10 @@ archive_dir="$(realpath -m -- "$2")"
 [[ "${archive_dir}" != "${scan_dir}" && "${archive_dir}" != "${scan_dir%/}/"* ]] ||
     media_die "archive directory must be outside the scan directory"
 
-IFS=' ' read -r -a extensions <<<"${SOURCE_EXTENSIONS}"
-((${#extensions[@]} > 0)) || media_die "no source extensions configured"
-find_args=()
-for extension in "${extensions[@]}"; do
-    [[ "${extension}" =~ ^[A-Za-z0-9]+$ ]] ||
-        media_die "invalid source extension: ${extension}"
-    ((${#find_args[@]} == 0)) || find_args+=(-o)
-    find_args+=(-iname "*.${extension}")
-done
-
 [[ "${DRY_RUN}" != 1 ]] || MEDIA_LOG_FILE=""
 media_log INFO "Scanning ${scan_dir}"
 # Stream filenames through a pipe and wait for find explicitly: dry-run writes
 # neither an archive directory, a temporary listing, nor a configured log file.
-# find status is collected with wait below; the listing stays streamed.
 # shellcheck disable=SC2312
 exec {scan_fd}< <(find "${scan_dir}" -type f \( "${find_args[@]}" \) -print0)
 scan_pid=$!

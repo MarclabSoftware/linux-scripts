@@ -3,12 +3,22 @@
 # Video-to-MP4 Converter
 #
 # Recursively converts configured source formats to MP4 without deleting the
-# originals. H.264/HEVC video is remuxed when possible; older codecs are
+# originals. H.264, HEVC and AV1 video is remuxed when possible; older codecs are
 # transcoded to H.264/AAC. Interlacing is detected before transcoding.
 
 set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
+
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: convert_to_mp4.sh DIRECTORY | --check-config
+Recursively convert supported sources and write each MP4 beside its original.
+An existing sibling MP4 is skipped. Use --check-config to validate settings.
+Configuration: media_tools.env or MEDIA_ENV_FILE.
+HELP
+    exit 0
+fi
 
 MEDIA_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly MEDIA_SCRIPT_DIR
@@ -16,28 +26,15 @@ readonly MEDIA_SCRIPT_DIR
 source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
-SOURCE_EXTENSIONS="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv m4v asf webm ts mxf mod tod ogv}"
-VIDEO_CRF="${MEDIA_VIDEO_CRF:-14}"
-VIDEO_PRESET="${MEDIA_VIDEO_PRESET:-veryslow}"
-AUDIO_BITRATE="${MEDIA_AUDIO_BITRATE:-320k}"
-IDET_FRAMES="${MEDIA_IDET_FRAMES:-200}"
+declare -a find_args=()
 TEMP_DIR=""
 FAILURES=0
 
 trap cleanup EXIT
 
 validate_config() {
-    [[ -n "${SOURCE_EXTENSIONS//[[:space:]]/}" ]] ||
-        media_die "MEDIA_SOURCE_EXTENSIONS must not be empty"
-    if [[ ! "${VIDEO_CRF}" =~ ^[0-9]+$ ]] || ((10#${VIDEO_CRF} > 51)); then
-        media_die "MEDIA_VIDEO_CRF must be an integer from 0 to 51"
-    fi
-    [[ -n "${VIDEO_PRESET}" && "${VIDEO_PRESET}" != *[[:space:]]* ]] ||
-        media_die "MEDIA_VIDEO_PRESET must be non-empty and contain no whitespace"
-    [[ "${AUDIO_BITRATE}" =~ ^[1-9][0-9]*[kKmM]?$ ]] ||
-        media_die "MEDIA_AUDIO_BITRATE must be a positive FFmpeg bitrate"
-    [[ "${IDET_FRAMES}" =~ ^[1-9][0-9]*$ ]] ||
-        media_die "MEDIA_IDET_FRAMES must be a positive integer"
+    media_source_patterns find_args
+    media_configure_encoder
 }
 
 # Per-file errors are aggregated by the caller; every mutating step is checked.
@@ -102,10 +99,6 @@ case "${1:-}" in
         printf 'convert_to_mp4 configuration is valid\n'
         exit 0
         ;;
-    --help | -h)
-        printf 'Usage: convert_to_mp4.sh DIRECTORY\n'
-        exit 0
-        ;;
     *) ;;
 esac
 
@@ -118,14 +111,6 @@ done
 
 target_dir="$(cd -- "$1" && pwd)"
 TEMP_DIR="$(media_make_temp_dir convert_to_mp4)"
-IFS=' ' read -r -a extensions <<<"${SOURCE_EXTENSIONS}"
-declare -a find_args=()
-for extension in "${extensions[@]}"; do
-    [[ "${extension}" =~ ^[A-Za-z0-9]+$ ]] ||
-        media_die "invalid source extension: ${extension}"
-    ((${#find_args[@]} == 0)) || find_args+=(-o)
-    find_args+=(-iname "*.${extension}")
-done
 
 media_log INFO "Scanning ${target_dir}"
 file_list="${TEMP_DIR}/files"

@@ -39,7 +39,42 @@ media_initialize() {
         media_die "MEDIA_LOG_FILE must be empty or an absolute path"
     [[ "${MEDIA_TEMP_ROOT}" == /* ]] ||
         media_die "MEDIA_TEMP_ROOT must be an absolute path"
+}
 
+# Load the settings consumed by media_mp4_options and detect_filter. Keep
+# encoder-only validation out of the image repair and archive commands.
+media_configure_encoder() {
+    VIDEO_CRF="${MEDIA_VIDEO_CRF:-14}"
+    VIDEO_PRESET="${MEDIA_VIDEO_PRESET:-veryslow}"
+    AUDIO_BITRATE="${MEDIA_AUDIO_BITRATE:-320k}"
+    IDET_FRAMES="${MEDIA_IDET_FRAMES:-200}"
+    if [[ ! "${VIDEO_CRF}" =~ ^[0-9]+$ ]] || ((10#${VIDEO_CRF} > 51)); then
+        media_die "MEDIA_VIDEO_CRF must be an integer from 0 to 51"
+    fi
+    [[ -n "${VIDEO_PRESET}" && "${VIDEO_PRESET}" != *[[:space:]]* ]] ||
+        media_die "MEDIA_VIDEO_PRESET must be non-empty and contain no whitespace"
+    [[ "${AUDIO_BITRATE}" =~ ^[1-9][0-9]*[kKmM]?$ ]] ||
+        media_die "MEDIA_AUDIO_BITRATE must be a positive FFmpeg bitrate"
+    [[ "${IDET_FRAMES}" =~ ^[1-9][0-9]*$ ]] ||
+        media_die "MEDIA_IDET_FRAMES must be a positive integer"
+}
+
+# Set the caller's array to the expression inside find's parentheses. Use the
+# same validated suffixes in preview, conversion, archival and --check-config.
+media_source_patterns() {
+    local -n patterns="$1"
+    local configured="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv m4v asf webm ts mxf mod tod ogv}"
+    local extension
+    local -a extensions=()
+    [[ ${configured} != *$'\n'* ]] || media_die "MEDIA_SOURCE_EXTENSIONS must be one space-separated line"
+    IFS=' ' read -r -a extensions <<<"${configured}"
+    ((${#extensions[@]})) || media_die "MEDIA_SOURCE_EXTENSIONS must not be empty"
+    patterns=()
+    for extension in "${extensions[@]}"; do
+        [[ ${extension} =~ ^[A-Za-z0-9]+$ ]] || media_die "invalid source extension: ${extension}"
+        ((${#patterns[@]} == 0)) || patterns+=(-o)
+        patterns+=(-iname "*.${extension}")
+    done
 }
 
 media_log() {
@@ -65,7 +100,7 @@ media_make_temp_dir() {
     mktemp -d -- "${MEDIA_TEMP_ROOT%/}/${prefix}.XXXXXX"
 }
 
-# Locate a sibling MP4 without treating extension case as a new conversion.
+# Print the sibling MP4 path. Status 1 means absent; 2 means multiple matches.
 media_existing_mp4() {
     local candidate found=""
     for candidate in "${1%.*}".[mM][pP]4; do
@@ -192,7 +227,8 @@ media_discard_output() {
     MEDIA_OUTPUT_FILE=""
 }
 
-# Create the final candidate beside its destination, never across filesystems.
+# media_prepare_output DEST SUFFIX [SOURCE]: record SOURCE (default DEST) and
+# set MEDIA_OUTPUT_FILE to a staged path on the destination filesystem.
 # Globals let the EXIT trap clean up even after interruption during FFmpeg.
 media_prepare_output() {
     media_discard_output || return
@@ -210,6 +246,8 @@ media_source_unchanged() {
     [[ "${current}" == "${MEDIA_SOURCE_STAT}" ]]
 }
 
+# media_publish_output SOURCE DEST [BACKUP]: publish only while the recorded
+# source still matches. A backup path must be unused. Return nonzero on conflict.
 media_publish_output() {
     local original="$1" destination="$2" backup="${3:-}"
 

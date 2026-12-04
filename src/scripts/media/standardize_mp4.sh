@@ -10,16 +10,22 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: standardize_mp4.sh DIRECTORY | --check-config
+Recursively process MP4 files. A validated replacement keeps the old file as
+FILE.mp4.ORIGINAL; an existing backup is never overwritten.
+Use --check-config to validate settings. Configuration: media_tools.env or MEDIA_ENV_FILE.
+HELP
+    exit 0
+fi
+
 MEDIA_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly MEDIA_SCRIPT_DIR
 # shellcheck source=src/scripts/media/media_common.sh
 source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
-VIDEO_CRF="${MEDIA_VIDEO_CRF:-14}"
-VIDEO_PRESET="${MEDIA_VIDEO_PRESET:-veryslow}"
-AUDIO_BITRATE="${MEDIA_AUDIO_BITRATE:-320k}"
-IDET_FRAMES="${MEDIA_IDET_FRAMES:-200}"
 MIN_VIDEO_BYTES="${MEDIA_MIN_VIDEO_BYTES:-10000}"
 MARK_BROKEN="${MEDIA_MARK_UNREPAIRABLE:-0}"
 TEMP_DIR=""
@@ -28,15 +34,7 @@ FAILURES=0
 trap cleanup EXIT
 
 validate_config() {
-    if [[ ! "${VIDEO_CRF}" =~ ^[0-9]+$ ]] || ((10#${VIDEO_CRF} > 51)); then
-        media_die "MEDIA_VIDEO_CRF must be an integer from 0 to 51"
-    fi
-    [[ -n "${VIDEO_PRESET}" && "${VIDEO_PRESET}" != *[[:space:]]* ]] ||
-        media_die "MEDIA_VIDEO_PRESET must be non-empty and contain no whitespace"
-    [[ "${AUDIO_BITRATE}" =~ ^[1-9][0-9]*[kKmM]?$ ]] ||
-        media_die "MEDIA_AUDIO_BITRATE must be a positive FFmpeg bitrate"
-    [[ "${IDET_FRAMES}" =~ ^[1-9][0-9]*$ ]] ||
-        media_die "MEDIA_IDET_FRAMES must be a positive integer"
+    media_configure_encoder
     [[ "${MIN_VIDEO_BYTES}" =~ ^[1-9][0-9]*$ ]] ||
         media_die "MEDIA_MIN_VIDEO_BYTES must be a positive integer"
     media_validate_boolean MEDIA_MARK_UNREPAIRABLE "${MARK_BROKEN}"
@@ -125,10 +123,6 @@ case "${1:-}" in
         (($# == 1)) || media_die "--check-config accepts no additional arguments"
         validate_config
         printf 'standardize_mp4 configuration is valid\n'
-        exit 0
-        ;;
-    --help | -h)
-        printf 'Usage: standardize_mp4.sh DIRECTORY\n'
         exit 0
         ;;
     *) ;;
