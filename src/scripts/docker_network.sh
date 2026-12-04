@@ -10,6 +10,17 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: docker_network.sh [--check-config]
+Create the configured Docker bridge network or verify the existing network.
+An incompatible existing network stops the command before any replacement.
+Use --check-config to validate settings without contacting Docker.
+Configuration: docker_network.env or DOCKER_NETWORK_ENV_FILE.
+HELP
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly DEFAULT_ENV_FILE="${SCRIPT_DIR}/docker_network.env"
@@ -63,14 +74,11 @@ readonly IPV6_GATEWAY="${DOCKER_NETWORK_IPV6_GATEWAY:-}"
 
 case "${1:-}" in
     --check-config)
+        (($# == 1)) || die "--check-config accepts no additional arguments"
         printf 'docker_network configuration is valid\n'
         exit 0
         ;;
-    --help | -h)
-        printf 'Usage: docker_network.sh [--check-config]\n'
-        exit 0
-        ;;
-    "") ;;
+    "") (($# == 0)) || die "unexpected arguments; see --help" ;;
     *) die "unknown argument: $1" ;;
 esac
 

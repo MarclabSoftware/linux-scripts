@@ -10,6 +10,16 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: ethtool_optimizations.sh [--check-config | --dry-run]
+Apply the configured offload settings to matching network interfaces as root.
+Use --dry-run to preview changes or --check-config to validate settings.
+Configuration: ethtool_optimizations.env or ETHTOOL_ENV_FILE.
+HELP
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly DEFAULT_ENV_FILE="${SCRIPT_DIR}/ethtool_optimizations.env"
@@ -70,12 +80,6 @@ case "${1:-}" in
         (($# == 1)) || die "--check-config accepts no additional arguments"
         validate_config
         printf 'ethtool_optimizations configuration is valid\n'
-        exit 0
-        ;;
-    --help | -h)
-        printf '%s\n' \
-            'Usage: ethtool_optimizations.sh [--check-config | --dry-run]' \
-            'Configuration: ethtool_optimizations.env beside the script.'
         exit 0
         ;;
     --dry-run)
