@@ -248,7 +248,7 @@ Select only the work needed during development; selectors can be combined:
 ./check.sh --secrets
 ```
 
-`--static` needs ShellCheck, shfmt, Dash, checkbashisms and Git. Tests check their
+`--static` needs ShellCheck, shfmt, Dash, checkbashisms, Git, Ruff and udevadm with the verify command. Tests check their
 own tool requirements, including FFmpeg/ffprobe, Python 3, OpenSSL, SQLite,
 rsync and systemd-analyze where used. `--secrets` needs Gitleaks and intentionally
 reads committable files, staged changes and Git history. Omit that selector when
@@ -271,8 +271,9 @@ the artifact format and corruption checks (`test_build.sh`), the provisioner and
 its modules (`test_init_*.sh`), and the standalone scripts (`test_*.sh`).
 
 Static checks include strict ShellCheck (`--severity=style --enable=all`), shfmt,
-shell syntax, executable modes and example configuration syntax. Unit tests also
-parse the systemd units in a synthetic installation without starting services.
+shell syntax, executable modes, ShellCheck on example environments, Ruff lint (all rule families with the documented exceptions in `ruff.toml`) and
+format checks for Python, and native udev rule validation. Unit tests parse
+systemd units in a synthetic installation with dependency warnings treated as errors.
 
 Provisioning tests that need a temporary directory source `tests/init_fixture.sh`.
 Firewall parser cases belong in `test_firewall_parser.sh`; INPUT and forwarding

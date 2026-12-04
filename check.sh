@@ -56,7 +56,7 @@ for option in "$@"; do
 done
 
 commands=(bash)
-[[ "${run_static}" != true ]] || commands+=(checkbashisms dash git grep shellcheck shfmt)
+[[ "${run_static}" != true ]] || commands+=(checkbashisms dash git grep ruff shellcheck shfmt udevadm)
 [[ "${run_secrets}" != true ]] || commands+=(cat git gitleaks)
 for command_name in "${commands[@]}"; do
     command -v "${command_name}" >/dev/null 2>&1 ||
@@ -130,9 +130,35 @@ if [[ "${run_static}" == true ]]; then
         [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
         [[ -f ${file} ]] && env_examples+=("${file}")
     done
-    for file in "${env_examples[@]}"; do
-        bash -n "${file}"
+    if ((${#env_examples[@]})); then
+        shellcheck --shell=bash --severity=style --enable=all "${env_examples[@]}"
+        for file in "${env_examples[@]}"; do bash -n "${file}"; done
+    fi
+
+    read_repository_files -- '*.py'
+    python_files=()
+    for file in "${candidates[@]}"; do
+        [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
+        [[ -f "${file}" ]] && python_files+=("${file}")
     done
+    if ((${#python_files[@]})); then
+        ruff check --no-cache "${python_files[@]}"
+        ruff format --check --no-cache "${python_files[@]}"
+    fi
+
+    # udev requires installed filenames ending in .rules.
+    read_repository_files -- 'udev/*.rules.example'
+    (
+        rule_dir=$(mktemp -d)
+        trap 'rm -rf -- "${rule_dir}"' EXIT
+        for file in "${candidates[@]}"; do
+            [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
+            [[ -f "${file}" ]] || continue
+            name="${file##*/}"
+            cp -- "${file}" "${rule_dir}/${name%.example}"
+            udevadm verify "${rule_dir}/${name%.example}"
+        done
+    )
 
 fi
 

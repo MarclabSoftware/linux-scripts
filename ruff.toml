@@ -1,0 +1,14 @@
+line-length = 100
+target-version = "py39"
+
+[lint]
+select = ["ALL"]
+# Let the formatter manage trailing commas and pick compatible docstring conventions. The repository license covers its sources.
+ignore = ["COM812", "D203", "D213", "CPY001"]
+
+[lint.per-file-ignores]
+# Standalone CLI; ffmpeg and ffprobe come from PATH and receive argument arrays.
+# Keep validation messages with the checks that raise them.
+"src/scripts/media/media_validate.py" = ["INP001", "S603", "S607", "EM101", "EM102", "TRY003", "TRY301"]
+# Standalone cache helper. Keep filesystem errors beside their validation checks.
+"src/scripts/firewall_cache.py" = ["INP001", "EM102", "TRY003"]

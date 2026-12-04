@@ -96,5 +96,5 @@ for unit in "${units[@]}"; do
     name="${unit##*/}"
     verify_units+=("${name/@./@test.}")
 done
-SYSTEMD_LOG_LEVEL=warning systemd-analyze --root="${TEST_TMP}" --man=no verify "${verify_units[@]}"
+SYSTEMD_LOG_LEVEL=warning systemd-analyze --root="${TEST_TMP}" --man=no --recursive-errors=yes verify "${verify_units[@]}"
 printf 'systemd unit structure and parser tests passed\n'

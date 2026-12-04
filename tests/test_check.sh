@@ -30,7 +30,7 @@ PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --help >/dev/null
 printf 'check selector tests passed\n'
 
 # Synthetic Git output only: never enumerate or scan the real repository.
-for checker in shellcheck shfmt checkbashisms; do
+for checker in shellcheck shfmt checkbashisms ruff udevadm; do
     printf '%s\n' '#!/bin/sh' 'exit 0' >"${TEST_TMP}/bin/${checker}"
     chmod 0755 -- "${TEST_TMP}/bin/${checker}"
 done
@@ -51,6 +51,14 @@ case "$1" in
             -s) exit 0 ;;
         esac
         case "$*" in
+            *'*.py')
+                printf 'helper.py\000'
+                [ "${FAIL_LISTING:-}" != python ] || exit 23
+                ;;
+            *'udev/*.rules.example')
+                printf 'udev/test.rules.example\000'
+                [ "${FAIL_LISTING:-}" != rules ] || exit 23
+                ;;
             *'*.env.example')
                 printf 'sample with\nnewline.env.example\000'
                 [ "${FAIL_LISTING:-}" != examples ] || exit 23
@@ -71,7 +79,7 @@ MOCK
 chmod 0755 -- "${TEST_TMP}/bin/git"
 PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --static >"${TEST_TMP}/output"
 grep -qxF 'Selected checks passed' "${TEST_TMP}/output"
-for failure in scripts examples all; do
+for failure in scripts examples python rules all; do
     selector=--static
     [[ "${failure}" != all ]] || selector=--secrets
     if FAIL_LISTING="${failure}" PATH="${TEST_TMP}/bin:${PATH}" \
@@ -80,6 +88,22 @@ for failure in scripts examples all; do
         exit 1
     fi
     grep -qxF 'check: could not enumerate repository files' "${TEST_TMP}/output"
+done
+# Every new validator must both run and propagate its failure.
+mkdir -p -- "${TEST_TMP}/udev"
+touch "${TEST_TMP}/helper.py" "${TEST_TMP}/udev/test.rules.example"
+for checker in shellcheck ruff udevadm; do
+    cat >"${TEST_TMP}/bin/${checker}" <<'MOCK'
+#!/bin/sh
+[ "${1:-}" != "${FAIL_VALIDATOR:-unused}" ] || exit 42
+exit 0
+MOCK
+done
+for gate in --shell=bash check format verify; do
+    if FAIL_VALIDATOR="${gate}" PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --static; then
+        printf 'check ignored validator failure: %s\n' "${gate}" >&2
+        exit 1
+    fi
 done
 # Prove that the unusual filename was actually checked, not silently skipped.
 printf '%s\n' 'if' >"${TEST_TMP}/${example}"
