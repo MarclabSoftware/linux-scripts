@@ -43,7 +43,13 @@ require_command() {
 check_config=false
 case "${1:-}" in
     --help | -h)
-        printf 'Usage: vaultwarden_backup_receive.sh [--check-config]\n'
+        cat <<'HELP'
+Usage: vaultwarden_backup_receive.sh [--check-config]
+Restricted SSH receiver: reads a compressed snapshot from standard input.
+Validates the manifest and SQLite database before publication and retention.
+Use --check-config to validate settings without reading an archive.
+Configuration: vaultwarden_recovery.env or VAULTWARDEN_RECOVERY_ENV_FILE.
+HELP
         exit 0
         ;;
     --check-config)

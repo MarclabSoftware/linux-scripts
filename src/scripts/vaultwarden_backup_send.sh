@@ -43,7 +43,9 @@ usage() {
     cat <<'EOF'
 Usage: vaultwarden_backup_send.sh [--check-config]
 
+Create a consistent local snapshot and stream it to the configured SSH receiver.
   --check-config  Validate configuration and required local paths, then exit.
+Configuration: vaultwarden_backup_send.env or VAULTWARDEN_SEND_ENV_FILE.
 EOF
 }
 

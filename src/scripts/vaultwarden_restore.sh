@@ -43,6 +43,10 @@ usage() {
     cat <<'EOF'
 Usage: vaultwarden_restore.sh [--check-config] [--verify] [SNAPSHOT_ID|latest]
 
+The default action stops the service and replaces its data with the selected
+snapshot (default: latest). Use --verify first to check a candidate.
+Configuration: vaultwarden_recovery.env or VAULTWARDEN_RECOVERY_ENV_FILE.
+
   --check-config  Validate configuration without accessing snapshots or Docker.
   --verify  Fully stage and validate the snapshot without stopping Vaultwarden.
 EOF
