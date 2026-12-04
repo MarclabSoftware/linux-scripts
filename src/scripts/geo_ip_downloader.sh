@@ -4,7 +4,7 @@
 # Country/provider requests and the IPv6 switch define the required files.
 # Each file is validated before staging; unavailable sources reuse only their
 # exact last-good cache. Missing required data aborts before cache activation.
-# Directory replacement has rollback, but is not an atomic multi-family update.
+# Both families become visible in one exchange after the staged files are synced.
 # HTTPS authenticates downloads; GeoIP is an approximation, not client identity.
 #
 # Run --help for standalone options. ip_blocker passes -c, -6 and -o explicitly
@@ -18,6 +18,8 @@ set -Eeuo pipefail
 # Get the script's absolute directory
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 readonly SCRIPT_DIR
+# shellcheck source=src/scripts/firewall_common.sh
+source "${SCRIPT_DIR}/firewall_common.sh"
 
 load_environment() {
     local env_file="${GEOIP_ENV_FILE:-${SCRIPT_DIR}/geo_ip_downloader.env}"
@@ -48,7 +50,7 @@ declare ALLOW_ROOT_DIR="${GEOIP_ALLOW_ROOT_DIR:-${IP_BLOCKER_LIST_DIR:-${SCRIPT_
 declare ALLOW_DIR_V4="${ALLOW_ROOT_DIR}/v4"
 declare ALLOW_DIR_V6="${ALLOW_ROOT_DIR}/v6"
 # Required commands for dependency checks (base set; provider-specific added later)
-readonly REQUIRED_COMMANDS=(curl grep sed awk cut cp)
+readonly REQUIRED_COMMANDS=(curl grep sed awk cut cp flock python3)
 # Max concurrent download jobs for parallel processing
 readonly MAX_DOWNLOAD_JOBS="${GEOIP_MAX_DOWNLOAD_JOBS:-4}"
 # Maximum download retry attempts (exponential backoff: 2s, 4s, 8s...)
@@ -66,50 +68,8 @@ declare URL_PARSE_HOST=""
 declare URL_PARSE_PORT=""
 declare REQUIRE_IPV6_LISTS="${GEOIP_REQUIRE_IPV6:-true}"
 declare CHECK_CONFIG=false
-declare PRESERVE_TEMP_DIR=false
 declare FRESH_LISTS=0 CACHED_LISTS=0 OLDEST_CACHE=0
 declare -a MISSING_EXPECTED_FILES=()
-# Cache for resolved hostnames to avoid redundant 'dig' calls
-declare -A RESOLVED_HOSTS_CACHE
-
-###################
-# Error Handling & Logging
-###################
-#
-# NOTE (DRY): handle_error, log, die, and _resolve_hostname are intentionally
-# duplicated from ip_blocker.sh. Per the project architecture, scripts are
-# fully standalone with no shared library. Any changes here must be mirrored
-# in ip_blocker.sh and vice versa.
-#
-
-# Generic error handler, triggered by 'trap ... ERR'.
-# @param $1 The line number where the error occurred (passed as $LINENO from the trap).
-handle_error() {
-    local exit_code=$?
-    local line_number=$1
-    local i stack_trace=""
-    for ((i = 1; i < ${#FUNCNAME[@]}; i++)); do
-        stack_trace+="${FUNCNAME[${i}]}(L${BASH_LINENO[$((i - 1))]})"
-        ((i < ${#FUNCNAME[@]} - 1)) && stack_trace+=" → "
-    done
-    log "ERROR" "Script failed at line ${line_number} with exit code ${exit_code} | stack: ${stack_trace}"
-    exit "${exit_code}"
-}
-
-# Standardized logging function.
-# @param $1 Log level (e.g., INFO, WARN, ERROR)
-# @param $2 Log message
-log() {
-    # Uses bash builtin printf '%()T' to avoid date subshell overhead
-    printf '[%(%Y-%m-%d %H:%M:%S)T] [%s] [PID:%d] %s\n' -1 "$1" "${BASHPID:-$$}" "$2" >&2
-}
-
-# Log an error message and exit with a non-zero status.
-# @param $* The error message to log
-die() {
-    log "ERROR" "$*"
-    exit 1
-}
 
 # Configures signal traps for robust cleanup and interrupt handling.
 setup_signal_handlers() {
@@ -127,11 +87,7 @@ setup_signal_handlers() {
 # This function is called automatically on script EXIT.
 cleanup() {
     if [[ -n "${TEMP_DIR}" && -d "${TEMP_DIR}" ]]; then
-        if [[ "${PRESERVE_TEMP_DIR}" == true ]]; then
-            log "ERROR" "Recovery files retained at ${TEMP_DIR}; inspect them before the next run."
-        else
-            rm -rf -- "${TEMP_DIR}"
-        fi
+        rm -rf -- "${TEMP_DIR}"
     fi
 }
 
@@ -273,134 +229,6 @@ check_dependencies() {
     fi
 
     [[ ${#missing_commands[@]} -eq 0 ]] || die "Missing commands/features: ${missing_commands[*]}"
-}
-
-# Logs the current DNS configuration for early-boot stability.
-log_dns_config() {
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        log "INFO" "Custom DNS resolution active (Servers: ${DNS_SERVERS})"
-    else
-        log "INFO" "Custom DNS resolution disabled (using system resolver)"
-    fi
-}
-
-# Internal helper to resolve a hostname via specific DNS servers provided in DNS_SERVERS.
-# It uses an associative array to cache results for the current execution.
-# @param $1 Hostname
-# @param $2 Optional output variable; avoids a subshell and retains the cache.
-_resolve_hostname() {
-    local host="$1" result_var="${2:-}" answer=""
-    local -a ips=() servers=() resolved=() rrtypes=(A AAAA)
-    local ip rrtype ns
-
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        answer="${RESOLVED_HOSTS_CACHE[${host}]:-}"
-        if [[ -z "${answer}" ]]; then
-            read -ra servers <<<"${DNS_SERVERS}"
-            for ns in "${servers[@]}"; do
-                for rrtype in "${rrtypes[@]}"; do
-                    mapfile -t resolved < <(dig +short +time=2 +tries=1 "@${ns}" "${host}" "${rrtype}" 2>/dev/null || true)
-                    for ip in "${resolved[@]}"; do
-                        if [[ "${rrtype}" == A ]]; then
-                            [[ "${ip}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || continue
-                        else
-                            [[ "${ip}" == *:* && "${ip}" =~ ^[[:xdigit:].:]+$ ]] || continue
-                        fi
-                        ips+=("${ip}")
-                    done
-                done
-                ((${#ips[@]} == 0)) || break
-            done
-            answer="${ips[*]}"
-            # Do not cache a failed lookup; a later source may retry DNS.
-            [[ -z "${answer}" ]] || RESOLVED_HOSTS_CACHE[${host}]="${answer}"
-        fi
-    fi
-    if [[ -n "${result_var}" ]]; then
-        printf -v "${result_var}" '%s' "${answer}"
-    else
-        printf '%s\n' "${answer}"
-    fi
-}
-
-# Parses an HTTP(S) URL into host and port using shell parameter expansion only.
-parse_url_endpoint() {
-    local url="$1"
-    local endpoint default_port
-
-    endpoint="${url#*://}"
-    endpoint="${endpoint%%/*}"
-    endpoint="${endpoint%%\?*}"
-    endpoint="${endpoint%%#*}"
-    endpoint="${endpoint##*@}"
-    default_port=80
-    [[ "${url}" == https://* ]] && default_port=443
-
-    URL_PARSE_HOST="${endpoint}"
-    URL_PARSE_PORT="${default_port}"
-
-    if [[ "${endpoint}" == \[*\]* ]]; then
-        URL_PARSE_HOST="${endpoint#\[}"
-        URL_PARSE_HOST="${URL_PARSE_HOST%%]*}"
-        if [[ "${endpoint}" == *]:* ]]; then
-            URL_PARSE_PORT="${endpoint##*:}"
-        fi
-        return 0
-    fi
-
-    if [[ "${endpoint}" == *:* ]]; then
-        URL_PARSE_HOST="${endpoint%%:*}"
-        URL_PARSE_PORT="${endpoint##*:}"
-    fi
-}
-
-# Builds curl --resolve options for DNS_SERVERS override with minimal process overhead.
-build_resolve_options_for_url() {
-    local url="$1"
-    local result_var="$2"
-    local addresses=""
-    local -a options=()
-    local -a ips=()
-    local ip
-    local resolve_ip
-    local resolved_ips
-
-    [[ -n "${DNS_SERVERS:-}" ]] || {
-        printf -v "${result_var}" '%s' ""
-        return 0
-    }
-
-    parse_url_endpoint "${url}"
-    _resolve_hostname "${URL_PARSE_HOST}" resolved_ips
-    read -ra ips <<<"${resolved_ips}"
-    for ip in "${ips[@]}"; do
-        resolve_ip="${ip}"
-        [[ "${resolve_ip}" == *:* ]] && resolve_ip="[${resolve_ip}]"
-        addresses+="${addresses:+,}${resolve_ip}"
-    done
-    # Repeated host:port entries replace each other in curl; one entry retains fallback.
-    [[ -z "${addresses}" ]] || options=("--resolve" "${URL_PARSE_HOST}:${URL_PARSE_PORT}:${addresses}")
-
-    printf -v "${result_var}" '%s' "${options[*]-}"
-}
-
-# Cheap HTML/XML detector without spawning head/grep for every file.
-file_has_markup_header() {
-    local file="$1"
-    local line
-    local checked=0
-
-    while IFS= read -r line || [[ -n "${line}" ]]; do
-        ((checked < 50)) || break
-        line="${line,,}"
-        [[ -z "${line//[[:space:]]/}" ]] && continue
-        checked=$((checked + 1))
-        if [[ "${line}" == *'<!doctype'* || "${line}" == *'<?xml'* || "${line}" == *'<!--'* || "${line}" == *'<html'* || "${line}" == *'<head'* || "${line}" == *'<body'* ]]; then
-            return 0
-        fi
-    done <"${file}"
-
-    return 1
 }
 
 # Centralized, robust function for downloading a file using curl.
@@ -672,38 +500,6 @@ restore_missing_expected_lists() {
         rm -f -- "${staging_file}" || die "Failed to discard invalid staged cache '${basename}'"
         MISSING_EXPECTED_FILES+=("${family}:${basename}")
     done
-}
-
-# Activates staged data with rollback; recovery copies survive failed rollback.
-atomic_swap_directory() {
-    local new_dir="$1" target_dir="$2" backup_dir="$3"
-    local parent_dir="${target_dir%/*}"
-
-    [[ -d "${new_dir}" ]] || die "Staging directory not found: ${new_dir}"
-    [[ ! -e "${backup_dir}" ]] || die "Recovery directory already exists: ${backup_dir}"
-    [[ "${parent_dir}" == "${target_dir}" ]] || mkdir -p -- "${parent_dir}"
-
-    # Two renames, not an atomic exchange. Retain recovery data if interrupted
-    # after moving the old directory, including when rollback itself fails.
-    if [[ -d "${target_dir}" ]]; then
-        PRESERVE_TEMP_DIR=true
-        mv -T -- "${target_dir}" "${backup_dir}" || die "Failed to back up ${target_dir}"
-    fi
-    if mv -T -- "${new_dir}" "${target_dir}"; then
-        PRESERVE_TEMP_DIR=false
-        rm -rf -- "${backup_dir}"
-        return 0
-    fi
-
-    log "ERROR" "Failed to activate ${target_dir}; attempting rollback."
-    if [[ -d "${backup_dir}" ]]; then
-        if mv -T -- "${backup_dir}" "${target_dir}"; then
-            PRESERVE_TEMP_DIR=false
-        else
-            log "ERROR" "Rollback failed; old data remains at ${backup_dir}"
-        fi
-    fi
-    die "Directory activation failed for ${target_dir}"
 }
 
 # A wrapper function that downloads, cleans, and validates a simple list.
@@ -1035,13 +831,18 @@ main() {
         die "DNS_SERVERS is set but 'dig' (bind-tools/dnsutils) is not installed."
     fi
 
+    # A caller may already hold this directory lock across download and consumption.
+    mkdir -p -- "${ALLOW_ROOT_DIR}" || die "Cannot prepare GeoIP root"
+    if [[ ! /proc/self/fd/8 -ef ${ALLOW_ROOT_DIR} ]]; then exec 8<"${ALLOW_ROOT_DIR}"; fi
+    flock -x 8 || die "Cannot lock GeoIP generation"
+
     # 3. Create the output directories
     mkdir -p "${ALLOW_DIR_V4}" "${ALLOW_DIR_V6}" || die "Failed to create directories"
 
     # 4. Create shared temp directory and staging sub-directories
     TEMP_DIR=$(mktemp -d "${ALLOW_ROOT_DIR}/.geoip.XXXXXX") || die "Failed to create temp directory"
-    readonly STAGING_V4="${TEMP_DIR}/staging_v4"
-    readonly STAGING_V6="${TEMP_DIR}/staging_v6"
+    readonly STAGING_V4="${TEMP_DIR}/generation/v4"
+    readonly STAGING_V6="${TEMP_DIR}/generation/v6"
     mkdir -p "${STAGING_V4}" "${STAGING_V6}"
 
     # 5. Prepare for fresh downloads
@@ -1160,8 +961,9 @@ main() {
     fi
     log "INFO" "GeoIP: ${FRESH_LISTS} fresh, ${CACHED_LISTS} cached, ${#MISSING_EXPECTED_FILES[@]} missing; oldest cache ${cache_age}s."
 
-    atomic_swap_directory "${STAGING_V4}" "${ALLOW_DIR_V4}" "${TEMP_DIR}/allow_v4.backup"
-    atomic_swap_directory "${STAGING_V6}" "${ALLOW_DIR_V6}" "${TEMP_DIR}/allow_v6.backup"
+    # Single Python transaction; its exit status reports publication failures.
+    # shellcheck disable=SC2310
+    publish_generation "${ALLOW_ROOT_DIR}" "${TEMP_DIR}/generation" v4 v6 || die "Cannot publish GeoIP generation"
 
     log "INFO" "Activated ${file_count} country lists in $((SECONDS - started))s."
 }

@@ -12,26 +12,26 @@ trap 'rm -rf -- "${TEST_TMP}"' EXIT
 export IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent
 
 # Each actual DNS request is bounded; source downloads do not need probe sites.
-for script in ip_blocker geo_ip_downloader; do
-    (
-        # shellcheck disable=SC1090
-        source "${REPO_ROOT}/src/scripts/${script}.sh"
-        DNS_SERVERS=192.0.2.53
-        dig() {
-            [[ " $* " == *' +time=2 '* && " $* " == *' +tries=1 '* ]] || exit 94
-            [[ "${*: -1}" != A ]] || printf '192.0.2.80\n'
-        }
-        resolve_opts_str=''
-        build_resolve_options_for_url https://fresh.example resolve_opts_str
-        [[ "${resolve_opts_str}" == '--resolve fresh.example:443:192.0.2.80' ]]
-        DNS_SERVERS=''
-        build_resolve_options_for_url https://native-resolver.example resolve_opts_str
-        [[ -z "${resolve_opts_str}" ]]
-        if declare -F check_connectivity >/dev/null || declare -F try_command >/dev/null; then
-            exit 1
-        fi
-    )
-done
+(
+    # shellcheck source=src/scripts/ip_blocker.sh
+    source "${REPO_ROOT}/src/scripts/ip_blocker.sh"
+    DNS_SERVERS=192.0.2.53
+    dig() {
+        [[ " $* " == *' +time=2 '* && " $* " == *' +tries=1 '* ]] || exit 94
+        printf 'query\n' >>"${TEST_TMP}/dns"
+        [[ "${*: -1}" != A ]] || printf 'edge.lists.example.net.\n192.0.2.80\n'
+        [[ "${*: -1}" != AAAA ]] || printf ';; communications error: timed out\n2001:db8::80\n'
+    }
+    resolve_opts_str='' cached=''
+    build_resolve_options_for_url https://fresh.example resolve_opts_str
+    build_resolve_options_for_url https://fresh.example/again cached
+    queries=$(wc -l <"${TEST_TMP}/dns")
+    [[ ${queries} == 2 && ${cached} == "${resolve_opts_str}" ]]
+    [[ "${resolve_opts_str}" == '--resolve fresh.example:443:192.0.2.80,[2001:db8::80]' ]]
+    DNS_SERVERS=''
+    build_resolve_options_for_url https://native-resolver.example resolve_opts_str
+    [[ -z "${resolve_opts_str}" ]]
+)
 
 # Exactly one retry owner; no final backoff and no whole-provider retries.
 for outcome in failed second_attempt; do
@@ -90,15 +90,6 @@ for cache in ready missing; do
     fi
 done
 
-unit="${REPO_ROOT}/systemd/ip_blocker@.service"
-grep -Fxq 'Restart=on-failure' "${unit}"
-grep -Fxq 'RestartSec=60s' "${unit}"
-grep -Fxq 'StartLimitIntervalSec=0' "${unit}"
-grep -Fxq 'After=network.target' "${unit}"
-if grep -Eq '^(Wants|After|Requires)=.*(network-online|docker.service)' "${unit}"; then
-    exit 1
-fi
-
 # Exercise real curl fallback, on loopback only, with unreachable alternatives.
 python3 - "${REPO_ROOT}" <<'PY'
 import http.server
@@ -125,14 +116,13 @@ with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
     thread.start()
     try:
         url = f"http://lists.example:{server.server_port}/"
-        for script in ("ip_blocker", "geo_ip_downloader"):
-            path = pathlib.Path(sys.argv[1]) / "src/scripts" / f"{script}.sh"
-            for addresses in (
-                "127.0.0.1 127.0.0.2 2001:db8::80",
-                "2001:db8::80 127.0.0.2 127.0.0.1",
-            ):
-                result = subprocess.run(
-                    ["bash", "-c", '''
+        path = pathlib.Path(sys.argv[1]) / "src/scripts/firewall_common.sh"
+        for addresses in (
+            "127.0.0.1 127.0.0.2 2001:db8::80",
+            "2001:db8::80 127.0.0.2 127.0.0.1",
+        ):
+            result = subprocess.run(
+                ["bash", "-c", '''
 source "$1"
 DNS_SERVERS=192.0.2.53
 RESOLVED_HOSTS_CACHE[lists.example]="$3"
@@ -140,14 +130,14 @@ resolved_options=''
 build_resolve_options_for_url "$2" resolved_options
 printf '%s' "$resolved_options"
 ''', "resolve-test", str(path), url, addresses],
-                    check=True, capture_output=True, text=True,
-                )
-                response = subprocess.run(
-                    ["curl", "--noproxy", "*", "-fsS", "--connect-timeout", "1",
-                     "--max-time", "3", *shlex.split(result.stdout), url],
-                    check=True, capture_output=True, timeout=5,
-                )
-                assert response.stdout == b"ok", (script, addresses)
+                check=True, capture_output=True, text=True,
+            )
+            response = subprocess.run(
+                ["curl", "--noproxy", "*", "-fsS", "--connect-timeout", "1",
+                 "--max-time", "3", *shlex.split(result.stdout), url],
+                check=True, capture_output=True, timeout=5,
+            )
+            assert response.stdout == b"ok", addresses
     finally:
         server.shutdown()
         thread.join()

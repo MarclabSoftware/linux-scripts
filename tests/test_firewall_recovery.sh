@@ -14,28 +14,6 @@ readonly TEST_TMP
 trap 'rm -rf -- "${TEST_TMP}"' EXIT
 export IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent
 
-for script in ip_blocker geo_ip_downloader; do
-    (
-        # shellcheck disable=SC1090
-        source "${REPO_ROOT}/src/scripts/${script}.sh"
-        # Each script gets a separate resolver configuration and cache.
-        # shellcheck disable=SC2030
-        export DNS_SERVERS=192.0.2.53
-        # shellcheck disable=SC2329
-        dig() {
-            printf '%s\n' "$*" >>"${TEST_TMP}/dns-${script}"
-            [[ "${*: -1}" != A ]] || printf 'edge.lists.example.net.\n192.0.2.80\n'
-            [[ "${*: -1}" != AAAA ]] || printf ';; communications error: timed out\n2001:db8::80\n'
-        }
-        options_one="" options_two=""
-        build_resolve_options_for_url https://lists.example/one options_one
-        build_resolve_options_for_url https://lists.example/two options_two
-        count="$(wc -l <"${TEST_TMP}/dns-${script}")"
-        [[ "${count}" == 2 && "${options_one}" == "${options_two}" ]]
-        [[ "${options_one}" == '--resolve lists.example:443:192.0.2.80,[2001:db8::80]' ]]
-    )
-done
-
 for mode in index_partial index_markup list_partial no_cache; do
     (
         IP_BLOCKER_LIST_DIR="${TEST_TMP}/${mode}"
@@ -94,32 +72,104 @@ for mode in index_partial index_markup list_partial no_cache; do
 done
 
 (
-    # A failed parser, including one in an earlier batch, retains both families.
-    # Each scenario owns its list root in a subshell.
-    # shellcheck disable=SC2030
+    # A new index cannot invalidate the previous raw generation on disk.
+    IP_BLOCKER_LIST_DIR="${TEST_TMP}/index-generation"
+    # shellcheck source=src/scripts/ip_blocker.sh
+    source "${REPO_ROOT}/src/scripts/ip_blocker.sh"
+    mkdir -p -- "${BLOCK_LIST_DIR}"
+    old_url=https://lists.example/old
+    key="$(blocklist_cache_name_from_url "${old_url}")"
+    printf '%s\n' "${old_url}" >"${LEGACY_BLOCK_LIST_INDEX}"
+    printf '192.0.2.1\n' >"${BLOCK_LIST_DIR}/${key}"
+    online=1
+    curl() {
+        if [[ "${*: -2:1}" == -o && "${online}" == 1 ]]; then
+            printf 'https://lists.example/new\n' >"${*: -1}"
+            return 0
+        fi
+        return 22
+    }
+    TEMP_DIR="$(mktemp -d "${IP_LIST_DIR}/stage.XXXXXX")"
+    # shellcheck disable=SC2310
+    if download_blocklists >/dev/null 2>&1; then exit 1; fi
+    [[ ! -e "${BLOCK_LIST_FILE_NAME}" ]]
+    grep -Fxq "${old_url}" "${LEGACY_BLOCK_LIST_INDEX}"
+    online=0
+    TEMP_DIR="$(mktemp -d "${IP_LIST_DIR}/stage.XXXXXX")"
+    download_blocklists >/dev/null 2>&1
+    grep -Fxq "${old_url}" "${BLOCK_LIST_FILE_NAME}"
+    grep -Fxq '192.0.2.1' "${BLOCK_LIST_DIR}/${key}"
+    # Repeat after migration with only the generation-local index available.
+    rm -- "${LEGACY_BLOCK_LIST_INDEX}"
+    online=1
+    TEMP_DIR="$(mktemp -d "${IP_LIST_DIR}/stage.XXXXXX")"
+    # shellcheck disable=SC2310
+    if download_blocklists >/dev/null 2>&1; then exit 1; fi
+    online=0
+    TEMP_DIR="$(mktemp -d "${IP_LIST_DIR}/stage.XXXXXX")"
+    download_blocklists >/dev/null 2>&1
+    grep -Fxq "${old_url}" "${BLOCK_LIST_FILE_NAME}"
+)
+
+(
+    # Exercise the actual update entry point, including an early worker failing
+    # after producing partial output and an unchanged feed with corrupt derivatives.
     IP_BLOCKER_LIST_DIR="${TEST_TMP}/parse"
     # shellcheck source=src/scripts/ip_blocker.sh
     source "${REPO_ROOT}/src/scripts/ip_blocker.sh"
-    TEMP_DIR="${IP_LIST_DIR}/stage"
-    mkdir -p -- "${TEMP_DIR}" "${BLOCK_LIST_DIR}" "${BLOCK_LIST_DIR_V4}" "${BLOCK_LIST_DIR_V6}"
-    printf 'old-v4\n' >"${BLOCK_LIST_DIR_V4}/old"
-    printf 'old-v6\n' >"${BLOCK_LIST_DIR_V6}/old"
-    for n in {1..10}; do printf '192.0.2.1\n' >"${BLOCK_LIST_DIR}/list-${n}"; done
+    mkdir -p -- "${BLOCK_LIST_DIR}"
+    for n in {1..10}; do printf 'https://lists.example/%d\n' "${n}"; done >"${TEST_TMP}/index"
+    fault_key=$(blocklist_cache_name_from_url 'https://lists.example/1')
+    curl() {
+        local out='' arg
+        while (($#)); do
+            arg=$1
+            if [[ ${arg} == -o ]]; then
+                out=$2
+                shift
+            elif [[ ${arg} == https://* ]]; then url_arg=${arg}; fi
+            shift
+        done
+        if [[ ${url_arg} == "${BLOCK_LIST_URL}" ]]; then
+            cp -- "${TEST_TMP}/index" "${out}"
+        else printf '192.0.2.1\n2001:db8::1\n' >"${out}"; fi
+    }
     awk() {
-        [[ "${*: -1}" != */list-1 ]] || return 23
+        if [[ ${2:-} == out_v4=* ]]; then
+            printf 'parsed\n' >>"${TEST_TMP}/calls"
+            if [[ ${fault} == true && ${*: -1} == */"${fault_key}" ]]; then
+                printf 'partial\n' >"${2#out_v4=}"
+                return 23
+            fi
+        fi
         command awk "$@"
     }
-    # Run in a new shell so the real failure handler may exit normally.
-    set +e
-    (
-        set -e
-        separate_ip_families
-    ) >/dev/null 2>&1
-    status=$?
-    set -e
-    [[ "${status}" != 0 ]]
-    grep -qxF old-v4 "${BLOCK_LIST_DIR_V4}/old"
-    grep -qxF old-v6 "${BLOCK_LIST_DIR_V6}/old"
+    fault=false
+    GEOBLOCK_IPV6=true
+    for run in fresh cached corrupt mode; do
+        TEMP_DIR=$(mktemp -d -- "${IP_LIST_DIR}/stage.XXXXXX")
+        : >"${TEST_TMP}/calls"
+        if [[ ${run} == corrupt ]]; then printf 'corrupt\n' >"${BLOCK_LIST_DIR_V4}/${fault_key}.v4"; fi
+        if [[ ${run} == mode ]]; then GEOBLOCK_IPV6=false; fi
+        download_blocklists
+        count=$(wc -l <"${TEST_TMP}/calls")
+        case ${run} in
+            fresh | mode) [[ ${count} == 10 ]] ;;
+            cached) [[ ${count} == 0 ]] ;;
+            corrupt) [[ ${count} == 1 ]] ;;
+            *) exit 1 ;;
+        esac
+        grep -qxF '192.0.2.1' "${BLOCK_LIST_DIR_V4}/${fault_key}.v4"
+    done
+    [[ ! -e ${BLOCK_LIST_DIR_V6}/${fault_key}.v6 ]]
+    fault=true
+    GEOBLOCK_IPV6=true
+    TEMP_DIR=$(mktemp -d -- "${IP_LIST_DIR}/stage.XXXXXX")
+    # shellcheck disable=SC2310
+    if download_blocklists; then exit 1; fi
+    grep -qxF '192.0.2.1' "${BLOCK_LIST_DIR_V4}/${fault_key}.v4"
+    [[ ! -e ${BLOCK_LIST_DIR_V6}/${fault_key}.v6 ]]
+
 )
 
 (

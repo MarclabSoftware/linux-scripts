@@ -101,7 +101,7 @@ if [[ "${run_static}" == true ]]; then
     entrypoints=(build.sh check.sh src/bootstrap.sh src/init/init.sh)
     for file in "${scripts[@]}"; do
         case ${file} in
-            src/scripts/media/media_common.sh | src/init/* | tests/*) ;;
+            src/scripts/firewall_common.sh | src/scripts/media/media_common.sh | src/init/* | tests/*) ;;
             src/scripts/*) entrypoints+=("${file}") ;;
             *) ;;
         esac

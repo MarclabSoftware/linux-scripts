@@ -43,6 +43,16 @@ done
 
 # Parse real unit contents with systemd itself, in a synthetic installation.
 # No unit is started; missing host packages are represented by dummy binaries.
+# The firewall owns its retry schedule and can start before Docker or network-online.
+firewall_unit="${SYSTEMD_DIR}/ip_blocker@.service"
+grep -Fxq 'Restart=on-failure' "${firewall_unit}"
+grep -Fxq 'RestartSec=60s' "${firewall_unit}"
+grep -Fxq 'StartLimitIntervalSec=0' "${firewall_unit}"
+grep -Fxq 'After=network.target' "${firewall_unit}"
+if grep -Eq '^(Wants|After|Requires)=.*(network-online|docker.service)' "${firewall_unit}"; then
+    exit 1
+fi
+
 command -v systemd-analyze >/dev/null || {
     printf 'systemd parser test skipped: systemd-analyze is unavailable\n'
     exit 77

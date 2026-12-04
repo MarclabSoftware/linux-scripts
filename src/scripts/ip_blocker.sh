@@ -8,7 +8,7 @@
 # Established/related traffic, private sources, trusted local/WG interfaces and
 # ICMPv6 bypass GeoIP. SSH new-connection meters apply only to untrusted sources.
 # Downloads use validated per-source caches; an unusable required input leaves
-# the live rules untouched. Only the checked nft batch is atomic, not cache I/O.
+# the live rules untouched. Each cache generation and the final nft batch publish atomically.
 # Flow offload is opt-in and excludes DNAT; new interfaces use the normal path.
 #
 # Run --help for options or --check-config for a non-mutating configuration check.
@@ -21,6 +21,8 @@ set -Eeuo pipefail
 # Get the script's absolute directory
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 declare -r SCRIPT_DIR
+# shellcheck source=src/scripts/firewall_common.sh
+source "${SCRIPT_DIR}/firewall_common.sh"
 
 # Load host-specific policy before defining immutable runtime settings.
 load_environment() {
@@ -68,8 +70,6 @@ declare -r MANUAL_ALLOW_LIST_DIR_V6="${MANUAL_ALLOW_ROOT_DIR}/v6"
 declare -r MANUAL_ALLOW_SOURCES_FILE="${MANUAL_ALLOW_ROOT_DIR}/sources.txt"
 declare -r MANUAL_ALLOW_DOMAINS_FILE="${MANUAL_ALLOW_ROOT_DIR}/domains.txt"
 declare -r LEGACY_MANUAL_ALLOW_SOURCES_FILE="${IP_LIST_DIR}/manual_allowlist.txt"
-declare -r LEGACY_MANUAL_ALLOW_LIST_V4="${IP_LIST_DIR}/manual.v4"
-declare -r LEGACY_MANUAL_ALLOW_LIST_V6="${IP_LIST_DIR}/manual.v6"
 declare -r BLOCK_SOURCE_ROOT_DIR="${IP_LIST_DIR}/block/sources"
 declare -r BLOCK_LIST_DIR="${BLOCK_SOURCE_ROOT_DIR}/raw"
 declare -r BLOCK_LIST_DIR_V4="${BLOCK_SOURCE_ROOT_DIR}/v4"
@@ -83,7 +83,9 @@ declare -r MANUAL_BLOCK_LIST_DIR_V6="${MANUAL_BLOCK_ROOT_DIR}/v6"
 declare -r MANUAL_BLOCK_DOMAINS_FILE="${MANUAL_BLOCK_ROOT_DIR}/domains.txt"
 # URL for the v4 blocklist index
 declare -r BLOCK_LIST_URL="https://raw.githubusercontent.com/Adamm00/IPSet_ASUS/master/filter.list"
-declare -r BLOCK_LIST_FILE_NAME="${BLOCK_SOURCE_ROOT_DIR}/index.txt"
+# Keep the index inside its raw generation. The leading dot excludes it from list globs.
+declare -r BLOCK_LIST_FILE_NAME="${BLOCK_LIST_DIR}/.index"
+declare -r LEGACY_BLOCK_LIST_INDEX="${BLOCK_SOURCE_ROOT_DIR}/index.txt"
 declare -r MANUAL_BLOCK_SOURCES_FILE="${MANUAL_BLOCK_ROOT_DIR}/sources.txt"
 declare -r LEGACY_MANUAL_BLOCK_SOURCES_FILE="${IP_LIST_DIR}/manual_blocklist.txt"
 # Firewall object names are configurable to support parallel/migrated policies.
@@ -125,168 +127,9 @@ declare IP_RANGE_FILE_V4=""
 declare IP_RANGE_FILE_V6=""
 
 declare CLEANUP_REGISTERED=false
-declare PRESERVE_TEMP_DIR=false
-declare -ra REQUIRED_COMMANDS=(nft curl iprange awk paste stat cksum wc)
+declare -ra REQUIRED_COMMANDS=(nft curl iprange awk paste stat cksum wc sha256sum python3)
 declare URL_PARSE_HOST=""
 declare URL_PARSE_PORT=""
-
-# Persistent parsed blocklists
-declare BLOCK_LIST_CLEAN_V4_DIR="${BLOCK_LIST_DIR_V4}"
-declare BLOCK_LIST_CLEAN_V6_DIR="${BLOCK_LIST_DIR_V6}"
-# Cache for resolved hostnames to avoid redundant 'dig' calls
-declare -A RESOLVED_HOSTS_CACHE
-
-###################
-# Error Handling & Logging
-###################
-#
-# NOTE (DRY): handle_error, log, die, and _resolve_hostname are intentionally
-# duplicated from geo_ip_downloader.sh. Per the project architecture, scripts are
-# fully standalone with no shared library. Any changes here must be mirrored
-# in geo_ip_downloader.sh and vice versa.
-#
-
-# Generic error handler, triggered by 'trap ... ERR'.
-# @param $1 The line number where the error occurred (passed as $LINENO from the trap).
-handle_error() {
-    local exit_code=$?
-    local line_number=$1
-    local i stack_trace=""
-    for ((i = 1; i < ${#FUNCNAME[@]}; i++)); do
-        stack_trace+="${FUNCNAME[${i}]}(L${BASH_LINENO[$((i - 1))]})"
-        ((i < ${#FUNCNAME[@]} - 1)) && stack_trace+=" → "
-    done
-    log "ERROR" "Script failed at line ${line_number} with exit code ${exit_code} | stack: ${stack_trace}"
-    exit "${exit_code}"
-}
-
-# Logs the current DNS configuration for early-boot stability.
-log_dns_config() {
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        log "INFO" "Custom DNS resolution active (Servers: ${DNS_SERVERS})"
-    else
-        log "INFO" "Custom DNS resolution disabled (using system resolver)"
-    fi
-}
-
-# Internal helper to resolve a hostname via specific DNS servers provided in DNS_SERVERS.
-# It uses an associative array to cache results for the current execution.
-# @param $1 Hostname
-# @param $2 Optional output variable; avoids a subshell and retains the cache.
-_resolve_hostname() {
-    local host="$1" result_var="${2:-}" answer=""
-    local -a ips=() servers=() resolved=() rrtypes=(A AAAA)
-    local ip rrtype ns
-
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        answer="${RESOLVED_HOSTS_CACHE[${host}]:-}"
-        if [[ -z "${answer}" ]]; then
-            read -ra servers <<<"${DNS_SERVERS}"
-            for ns in "${servers[@]}"; do
-                for rrtype in "${rrtypes[@]}"; do
-                    mapfile -t resolved < <(dig +short +time=2 +tries=1 "@${ns}" "${host}" "${rrtype}" 2>/dev/null || true)
-                    for ip in "${resolved[@]}"; do
-                        if [[ "${rrtype}" == A ]]; then
-                            [[ "${ip}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || continue
-                        else
-                            [[ "${ip}" == *:* && "${ip}" =~ ^[[:xdigit:].:]+$ ]] || continue
-                        fi
-                        ips+=("${ip}")
-                    done
-                done
-                ((${#ips[@]} == 0)) || break
-            done
-            answer="${ips[*]}"
-            # Do not cache a failed lookup; a later source may retry DNS.
-            [[ -z "${answer}" ]] || RESOLVED_HOSTS_CACHE[${host}]="${answer}"
-        fi
-    fi
-    if [[ -n "${result_var}" ]]; then
-        printf -v "${result_var}" '%s' "${answer}"
-    else
-        printf '%s\n' "${answer}"
-    fi
-}
-
-# Parses an HTTP(S) URL into host and port using shell parameter expansion only.
-parse_url_endpoint() {
-    local url="$1"
-    local endpoint default_port
-
-    endpoint="${url#*://}"
-    endpoint="${endpoint%%/*}"
-    endpoint="${endpoint%%\?*}"
-    endpoint="${endpoint%%#*}"
-    endpoint="${endpoint##*@}"
-    default_port=80
-    [[ "${url}" == https://* ]] && default_port=443
-
-    URL_PARSE_HOST="${endpoint}"
-    URL_PARSE_PORT="${default_port}"
-
-    if [[ "${endpoint}" == \[*\]* ]]; then
-        URL_PARSE_HOST="${endpoint#\[}"
-        URL_PARSE_HOST="${URL_PARSE_HOST%%]*}"
-        if [[ "${endpoint}" == *]:* ]]; then
-            URL_PARSE_PORT="${endpoint##*:}"
-        fi
-        return 0
-    fi
-
-    if [[ "${endpoint}" == *:* ]]; then
-        URL_PARSE_HOST="${endpoint%%:*}"
-        URL_PARSE_PORT="${endpoint##*:}"
-    fi
-}
-
-# Builds curl --resolve options for DNS_SERVERS override with minimal process overhead.
-build_resolve_options_for_url() {
-    local url="$1"
-    local result_var="$2"
-    local addresses=""
-    local -a options=()
-    local -a ips=()
-    local ip
-    local resolve_ip
-    local resolved_ips
-
-    [[ -n "${DNS_SERVERS:-}" ]] || {
-        printf -v "${result_var}" '%s' ""
-        return 0
-    }
-
-    parse_url_endpoint "${url}"
-    _resolve_hostname "${URL_PARSE_HOST}" resolved_ips
-    read -ra ips <<<"${resolved_ips}"
-    for ip in "${ips[@]}"; do
-        resolve_ip="${ip}"
-        [[ "${resolve_ip}" == *:* ]] && resolve_ip="[${resolve_ip}]"
-        addresses+="${addresses:+,}${resolve_ip}"
-    done
-    # Repeated host:port entries replace each other in curl; one entry retains fallback.
-    [[ -z "${addresses}" ]] || options=("--resolve" "${URL_PARSE_HOST}:${URL_PARSE_PORT}:${addresses}")
-
-    printf -v "${result_var}" '%s' "${options[*]-}"
-}
-
-# Cheap HTML/XML detector without spawning head/grep for every file.
-file_has_markup_header() {
-    local file="$1"
-    local line
-    local checked=0
-
-    while IFS= read -r line || [[ -n "${line}" ]]; do
-        ((checked < 50)) || break
-        line="${line,,}"
-        [[ -z "${line//[[:space:]]/}" ]] && continue
-        checked=$((checked + 1))
-        if [[ "${line}" == *'<!doctype'* || "${line}" == *'<?xml'* || "${line}" == *'<!--'* || "${line}" == *'<html'* || "${line}" == *'<head'* || "${line}" == *'<body'* ]]; then
-            return 0
-        fi
-    done <"${file}"
-
-    return 1
-}
 
 # Waits until the shell has fewer than the requested number of running jobs.
 wait_for_job_slot_limit() {
@@ -314,26 +157,10 @@ setup_signal_handlers() {
     CLEANUP_REGISTERED=true
 }
 
-# Standardized logging function
-log() {
-    # Uses printf builtin %()T for timestamp (no subshell, no external process)
-    printf '[%(%Y-%m-%d %H:%M:%S)T] [%s] [PID:%d] %s\n' -1 "$1" "${BASHPID:-$$}" "$2" >&2
-}
-
-# Log an error and exit
-die() {
-    log "ERROR" "$*"
-    exit 1
-}
-
 # Cleanup secure temporary directory on script exit
 cleanup() {
     if [[ "${CLEANUP_REGISTERED}" == true && -n "${TEMP_DIR}" && -d "${TEMP_DIR}" ]]; then
-        if [[ "${PRESERVE_TEMP_DIR}" == true ]]; then
-            log "ERROR" "Recovery files retained at ${TEMP_DIR}; inspect them before the next run."
-        else
-            rm -rf -- "${TEMP_DIR}"
-        fi
+        rm -rf -- "${TEMP_DIR}"
     fi
     # The kernel releases descriptor 9 on exit, including after SIGKILL.
 }
@@ -560,14 +387,6 @@ blocklist_cache_name_from_url() {
     printf '%s\n' "${scheme}_${normalized:-list}_${checksum}"
 }
 
-# This function is a predicate and explicitly returns validation status.
-cached_blocklist_file_is_valid() {
-    [[ -s "$1" ]] || return 1
-    # Validate content, not just HTTP success. Reuse the actual address parser.
-    # shellcheck disable=SC2310
-    split_ip_families_from_file "$1" /dev/null /dev/null
-}
-
 # A remote index must contain at least one complete HTTP(S) source URL.
 blocklist_index_is_valid() {
     [[ -s "$1" ]] || return 1
@@ -577,38 +396,6 @@ blocklist_index_is_valid() {
         { invalid = 1 }
         END { exit (!found || invalid) }
     ' "$1"
-}
-
-# Activates staged data with rollback; recovery copies survive failed rollback.
-atomic_swap_directory() {
-    local new_dir="$1" target_dir="$2" backup_dir="$3"
-    local parent_dir="${target_dir%/*}"
-
-    [[ -d "${new_dir}" ]] || die "Staging directory not found: ${new_dir}"
-    [[ ! -e "${backup_dir}" ]] || die "Recovery directory already exists: ${backup_dir}"
-    [[ "${parent_dir}" == "${target_dir}" ]] || mkdir -p -- "${parent_dir}"
-
-    # Two renames, not an atomic exchange. Retain recovery data if interrupted
-    # after moving the old directory, including when rollback itself fails.
-    if [[ -d "${target_dir}" ]]; then
-        PRESERVE_TEMP_DIR=true
-        mv -T -- "${target_dir}" "${backup_dir}" || die "Failed to back up ${target_dir}"
-    fi
-    if mv -T -- "${new_dir}" "${target_dir}"; then
-        PRESERVE_TEMP_DIR=false
-        rm -rf -- "${backup_dir}"
-        return 0
-    fi
-
-    log "ERROR" "Failed to activate ${target_dir}; attempting rollback."
-    if [[ -d "${backup_dir}" ]]; then
-        if mv -T -- "${backup_dir}" "${target_dir}"; then
-            PRESERVE_TEMP_DIR=false
-        else
-            log "ERROR" "Rollback failed; old data remains at ${backup_dir}"
-        fi
-    fi
-    die "Directory activation failed for ${target_dir}"
 }
 
 # Helper to expand interface wildcards (e.g. "eth0 br-*")
@@ -648,8 +435,7 @@ expand_interfaces() {
 
     if [[ "${include_bridge_ports}" == true ]]; then
         # Fastpath bridge traversal needs the actual ports, not only br-*.
-        # ponytail: snapshot at each firewall run; newly created ports use the
-        # classic path until the next run, without a separate Docker watcher.
+        # Ports added after this snapshot follow classic forwarding until the next refresh.
         for iface in "${expanded_list[@]}"; do
             for match in /sys/class/net/"${iface}"/brif/*; do
                 [[ -e "${match}" ]] || continue
@@ -679,6 +465,8 @@ expand_interfaces() {
 
 # Download and process blocklists
 # Download and cache helpers return status used for fallback selection.
+# Helper statuses select a fallback or propagate an explicit read/write failure.
+# shellcheck disable=SC2310
 download_blocklists() {
     log "INFO" "Downloading blocklists..."
 
@@ -690,10 +478,7 @@ download_blocklists() {
     local -A scheduled_files=()
     local url cache_name
 
-    # 1. Download and parse remote git index (v4 lists).
-    # Non-fatal on network failure: fall back to the cached index from the previous
-    # run (which lives at BLOCK_LIST_FILE_NAME on disk). Only return 1 if the index
-    # is unreachable AND no cached copy exists.
+    # Select a candidate index; publish it only with its complete raw generation.
     local -a index_resolve_opts=()
     local index_resolve_opts_str=""
     if [[ -n "${DNS_SERVERS:-}" ]]; then
@@ -701,20 +486,21 @@ download_blocklists() {
         [[ -n "${index_resolve_opts_str}" ]] && read -ra index_resolve_opts <<<"${index_resolve_opts_str}"
     fi
 
-    local staged_index="${TEMP_DIR}/blocklist-index.txt"
+    local workspace
+    workspace=$(mktemp -d -- "${TEMP_DIR}/block-refresh.XXXXXXXX") || return
+    local staged_index="${workspace}/index"
+    local cached_index="${BLOCK_LIST_FILE_NAME}"
+    [[ -e "${cached_index}" ]] || cached_index="${LEGACY_BLOCK_LIST_INDEX}"
     # shellcheck disable=SC2310
-    if curl -fsSL "${index_resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${BLOCK_LIST_URL}" -o "${staged_index}" &&
-        blocklist_index_is_valid "${staged_index}"; then
-        mv -fT -- "${staged_index}" "${BLOCK_LIST_FILE_NAME}" || return
-    else
-        rm -f -- "${staged_index}" || return
+    if ! curl -fsSL "${index_resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${BLOCK_LIST_URL}" -o "${staged_index}" ||
+        ! blocklist_index_is_valid "${staged_index}"; then
         # shellcheck disable=SC2310
-        if blocklist_index_is_valid "${BLOCK_LIST_FILE_NAME}"; then
-            log "WARN" "Blocklist index unreachable; using cached index from previous run."
-        else
-            log "WARN" "Blocklist index unreachable and no cached index found. Skipping blocklists."
+        if ! blocklist_index_is_valid "${cached_index}"; then
+            log "WARN" "Blocklist index unreachable and no usable cached index found."
             return 1
         fi
+        log "WARN" "Blocklist index unreachable; using cached index from previous run."
+        cp -- "${cached_index}" "${staged_index}" || return
     fi
 
     while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -723,7 +509,7 @@ download_blocklists() {
         line="${line%"${line##*[![:space:]]}"}"
         [[ -z "${line}" || "${line:0:1}" == "#" ]] && continue
         urls+=("${line}")
-    done <"${BLOCK_LIST_FILE_NAME}"
+    done <"${staged_index}"
 
     # 2. Parse additional manual blocklist sources (canonical path first).
     if [[ -f "${MANUAL_BLOCK_SOURCES_FILE}" ]]; then
@@ -749,8 +535,9 @@ download_blocklists() {
     fi
 
     for url in "${urls[@]}"; do
-        cache_name=$(blocklist_cache_name_from_url "${url}")
+        cache_name=$(blocklist_cache_name_from_url "${url}") || return
         if [[ -n "${scheduled_files[${cache_name}]:-}" ]]; then
+            [[ ${scheduled_files[${cache_name}]} == "${url}" ]] || die "Blocklist cache key collision"
             continue
         fi
         scheduled_files[${cache_name}]="${url}"
@@ -765,74 +552,36 @@ download_blocklists() {
         return 1
     fi
 
-    # 3. Download ALL Lists into a staging directory (inside TEMP_DIR).
-    # Stage first, then replace BLOCK_LIST_DIR only
-    # when every expected source is satisfied by either the fresh download or the
-    # cached copy of that exact same list.
+    # Publish raw and parsed lists together after every required source succeeds.
     log "INFO" "Dispatching ${#expected_files[@]} downloads..."
-    local staging_dir="${TEMP_DIR}/bl_staging"
-    mkdir -p "${staging_dir}"
-
-    (
-        cd "${staging_dir}" || die "Failed to change directory to ${staging_dir}"
-        for cache_name in "${expected_files[@]}"; do
-            # Throttle: wait for a slot before spawning the next job
-            wait_for_job_slot_limit "${max_jobs}"
-            (
-                local -a resolve_opts=()
-                local resolve_opts_str=""
-                local curl_err
-                local partial_file="${cache_name}.part"
-                local url="${scheduled_files[${cache_name}]}"
-                if [[ -n "${DNS_SERVERS:-}" ]]; then
-                    build_resolve_options_for_url "${url}" resolve_opts_str
-                    [[ -n "${resolve_opts_str}" ]] && read -ra resolve_opts <<<"${resolve_opts_str}"
-                fi
-
-                log "INFO" "Downloading: ${url}"
-                # shellcheck disable=SC2310
-                if ! curl_err=$(curl -fsSL "${resolve_opts[@]}" -o "${partial_file}" --connect-timeout 15 --max-time 90 "${url}" 2>&1); then
-                    log "WARN" "Failed to download ${url}: ${curl_err%%$'\n'*}"
-                    rm -f -- "${partial_file}"
-                else
-                    mv -fT -- "${partial_file}" "${cache_name}"
-                fi
-            ) &
-        done
-        wait || true
-    )
-
-    # 4. Validate results and satisfy partial failures from the exact same cached list.
-    local -i total ok failed fresh=0 cached_count=0 oldest_cache=0 cache_time cache_age=0 now=0
-    local staged_file cached_file
-    total=${#expected_files[@]}
-    ok=0
-
+    local generation="${workspace}/generation"
+    local staging_dir="${generation}/raw" v4_dir="${generation}/v4" v6_dir="${generation}/v6"
+    local parser_version
+    parser_version=$(declare -f split_ip_families_from_file file_has_markup_header | sha256sum) || return
+    parser_version="${GEOBLOCK_IPV6} ${parser_version%% *}"
+    local status_dir="${workspace}/status"
+    mkdir -p -- "${staging_dir}" "${v4_dir}" "${v6_dir}" "${status_dir}" "${staging_dir}/.digests" || return
     for cache_name in "${expected_files[@]}"; do
-        staged_file="${staging_dir}/${cache_name}"
-        # shellcheck disable=SC2310
-        if cached_blocklist_file_is_valid "${staged_file}"; then
-            ok=$((ok + 1))
+        wait_for_job_slot_limit "${max_jobs}"
+        prepare_blocklist_source "${scheduled_files[${cache_name}]}" "${cache_name}" \
+            "${staging_dir}" "${v4_dir}" "${v6_dir}" "${status_dir}" "${parser_version}" &
+    done
+    wait
+    # Workers mark a source complete only after its raw and parsed outputs are ready.
+    local -i total ok=0 failed fresh=0 cached_count=0 oldest_cache=0 cache_time cache_age=0 now=0
+    total=${#expected_files[@]}
+    for cache_name in "${expected_files[@]}"; do
+        if [[ -f "${status_dir}/${cache_name}.fresh" ]]; then
             fresh=$((fresh + 1))
-            continue
-        fi
-
-        rm -f -- "${staged_file}"
-        cached_file="${BLOCK_LIST_DIR}/${cache_name}"
-        # shellcheck disable=SC2310
-        if cached_blocklist_file_is_valid "${cached_file}"; then
-            cp --preserve=timestamps -f -- "${cached_file}" "${staged_file}" || die "Failed to restore cached blocklist '${cache_name}'"
-            log "WARN" "Using cached blocklist for unavailable source: ${cache_name}"
-            ok=$((ok + 1))
+        elif [[ -f "${status_dir}/${cache_name}.cached" ]]; then
             cached_count=$((cached_count + 1))
-            cache_time=$(stat -c %Y -- "${cached_file}") || die "Cannot read cache age"
-            if ((oldest_cache == 0 || cache_time < oldest_cache)); then
-                oldest_cache=${cache_time}
-            fi
+            cache_time=$(stat -c %Y -- "${staging_dir}/${cache_name}") || return
+            if ((oldest_cache == 0 || cache_time < oldest_cache)); then oldest_cache=${cache_time}; fi
+        else
+            missing_blocklist_files+=("${cache_name}")
             continue
         fi
-
-        missing_blocklist_files+=("${cache_name}")
+        ok=$((ok + 1))
     done
 
     failed=$((total - ok))
@@ -847,62 +596,85 @@ download_blocklists() {
         ((cache_age >= 0)) || cache_age=0
     fi
     log "INFO" "Blocklists: ${fresh} fresh, ${cached_count} cached, ${failed} missing; oldest cache ${cache_age}s."
-    atomic_swap_directory "${staging_dir}" "${BLOCK_LIST_DIR}" "${TEMP_DIR}/block_raw.backup"
+    mv -T -- "${staged_index}" "${staging_dir}/.index" || return
+    publish_generation "${BLOCK_SOURCE_ROOT_DIR}" "${generation}" raw v4 v6 || return
     log "INFO" "Blocklist download complete."
 }
 
-# Pre-process downloaded lists to separate v4 and v6 content
-# This prevents iprange from misinterpreting IPv6 addresses as DNS names
-# Markup detection is intentionally used as a validation predicate.
-separate_ip_families() {
-    log "INFO" "Separating IPv4 and IPv6 addresses from raw blocklists..."
-    local v4_clean_dir="${TEMP_DIR}/block_v4_clean"
-    local v6_clean_dir="${TEMP_DIR}/block_v6_clean"
-    local file filename pid failed=0
-    local -a pids=()
-    mkdir -p -- "${v4_clean_dir}" "${v6_clean_dir}" || die "Failed to prepare blocklist staging"
-
-    for file in "${BLOCK_LIST_DIR}"/*; do
-        [[ -f "${file}" ]] || continue
-        filename="${file##*/}"
-        split_ip_families_from_file "${file}" "${v4_clean_dir}/${filename}.v4" "${v6_clean_dir}/${filename}.v6" &
-        pids+=("$!")
-        if ((${#pids[@]} == 8)); then
-            for pid in "${pids[@]}"; do
-                wait "${pid}" || failed=1
-            done
-            pids=()
-        fi
-    done
-    # Every parser must finish successfully before either active directory moves.
-    for pid in "${pids[@]}"; do
-        wait "${pid}" || failed=1
-    done
-    ((failed == 0)) || die "Blocklist parsing failed; previous parsed lists retained"
-
-    atomic_swap_directory "${v4_clean_dir}" "${BLOCK_LIST_DIR_V4}" "${TEMP_DIR}/block_v4.backup"
-    atomic_swap_directory "${v6_clean_dir}" "${BLOCK_LIST_DIR_V6}" "${TEMP_DIR}/block_v6.backup"
-    BLOCK_LIST_CLEAN_V4_DIR="${BLOCK_LIST_DIR_V4}"
-    BLOCK_LIST_CLEAN_V6_DIR="${BLOCK_LIST_DIR_V6}"
-    log "INFO" "Separation complete."
-}
-
-directory_has_files() {
-    local dir="$1"
-    [[ -d "${dir}" ]] || return 1
-    compgen -G "${dir%/}/*" >/dev/null
-}
-
-# An empty source directory is a successful no-op.
-copy_directory_contents_if_present() {
-    local src_dir="$1"
-    local dst_dir="$2"
-    local -a files=()
-
+prepare_blocklist_source() {
+    local url="$1" key="$2" raw="$3/$2" v4="$4/$2.v4" v6="$5/$2.v6" status="$6"
+    local parser_version="$7"
+    local -a opts=()
+    local feed_resolve_options=""
+    if [[ -n "${DNS_SERVERS:-}" ]]; then
+        build_resolve_options_for_url "${url}" feed_resolve_options
+        [[ -z "${feed_resolve_options}" ]] || read -ra opts <<<"${feed_resolve_options}"
+    fi
     # shellcheck disable=SC2310
-    directory_has_files "${src_dir}" || return 0
-    files=("${src_dir}"/*)
-    cp -f "${files[@]}" "${dst_dir}"/
+    if curl -fsSL "${opts[@]}" -o "${raw}" --connect-timeout 15 --max-time 90 "${url}" &&
+        prepare_blocklist_derivatives "${raw}" "${v4}" "${v6}" "${parser_version}"; then
+        touch -- "${status}/${key}.fresh"
+        return
+    fi
+    # The parser appends: discard partial outputs before trying the exact cache.
+    rm -f -- "${raw}" "${v4}" "${v6}" || return
+    [[ -s "${BLOCK_LIST_DIR}/${key}" ]] || return 1
+    cp --preserve=timestamps -- "${BLOCK_LIST_DIR}/${key}" "${raw}" || return
+    # The parser reports validation and output errors through its exit status.
+    # shellcheck disable=SC2310
+    prepare_blocklist_derivatives "${raw}" "${v4}" "${v6}" "${parser_version}" || return
+    touch -- "${status}/${key}.cached"
+}
+
+# Hash contents through stdin so filenames never enter a digest or manifest.
+content_digest() {
+    local digest
+    digest=$(sha256sum <"$1") || return
+    printf '%s\n' "${digest%% *}"
+}
+
+# Helper statuses select a fallback or propagate an explicit read/write failure.
+# shellcheck disable=SC2310
+copy_verified_family() {
+    local source="$1" target="$2" expected="$3" actual
+    if [[ ${expected} == - ]]; then
+        [[ ! -e ${source} && ! -L ${source} ]]
+        return
+    fi
+    [[ -f ${source} && ! -L ${source} ]] || return 1
+    cp --reflink=auto -- "${source}" "${target}" || return
+    actual=$(content_digest "${target}") || return
+    [[ ${actual} == "${expected}" ]]
+}
+
+# Reuse only a matching parser, family mode, raw input and both derived files.
+# Helper statuses select a fallback or propagate an explicit read/write failure.
+# shellcheck disable=SC2310
+prepare_blocklist_derivatives() {
+    local raw="$1" v4="$2" v6="$3" version="$4" key="${1##*/}"
+    local old="${BLOCK_LIST_DIR}/.digests/${key}" new="${raw%/*}/.digests/${key}"
+    local raw_hash hash4 hash6
+    raw_hash=$(content_digest "${raw}") || return
+    local -a saved=()
+    if [[ -f "${old}" ]]; then mapfile -t saved <"${old}" || return; fi
+    if ((${#saved[@]} == 4)) && [[ ${saved[0]} == "${version}" && ${saved[1]} == "${raw_hash}" ]]; then
+        local old4="${BLOCK_LIST_DIR_V4}/${key}.v4" old6="${BLOCK_LIST_DIR_V6}/${key}.v6"
+        # Empty family outputs have no policy file, including for IPv4-only feeds.
+        # Verify the staged bytes, including when a cached file changed during copy.
+        if copy_verified_family "${old4}" "${v4}" "${saved[2]}" &&
+            copy_verified_family "${old6}" "${v6}" "${saved[3]}"; then
+            cp -- "${old}" "${new}" || return
+            return 0
+        fi
+        rm -f -- "${v4}" "${v6}" || return
+    fi
+    # The parser reports validation and output errors explicitly.
+    # shellcheck disable=SC2310
+    split_ip_families_from_file "${raw}" "${v4}" "${v6}" || return
+    hash4=- hash6=-
+    if [[ -f ${v4} ]]; then hash4=$(content_digest "${v4}") || return; fi
+    if [[ -f ${v6} ]]; then hash6=$(content_digest "${v6}") || return; fi
+    printf '%s\n' "${version}" "${raw_hash}" "${hash4}" "${hash6}" >"${new}"
 }
 
 # Markup detection is intentionally used as a validation predicate.
@@ -920,7 +692,7 @@ split_ip_families_from_file() {
         return 1
     fi
 
-    awk -v out_v4="${out_v4}" -v out_v6="${out_v6}" -v want_v6="${want_v6}" '
+    LC_ALL=C awk -v out_v4="${out_v4}" -v out_v6="${out_v6}" -v want_v6="${want_v6}" '
         function is_valid_cidr(prefix, maxbits) {
             return (prefix ~ /^[0-9]+$/ && prefix + 0 >= 0 && prefix + 0 <= maxbits)
         }
@@ -978,6 +750,7 @@ split_ip_families_from_file() {
 
             if (index(host, "::")) {
                 split(host, halves, /::/)
+                if (index(halves[1], ".")) return 0
                 left_width = validate_ipv6_sequence(halves[1])
                 right_width = validate_ipv6_sequence(halves[2])
                 if (left_width < 0 || right_width < 0) return 0
@@ -987,6 +760,35 @@ split_ip_families_from_file() {
 
             total_width = validate_ipv6_sequence(host)
             return (total_width == 8)
+        }
+        # Compare 128-bit endpoints as fixed-width hex strings (portable AWK has
+        # no 128-bit integer). Convert a dotted IPv4 tail into two hextets.
+        function ipv6_key(addr, n, groups, octets, halves, left, right, gap) {
+            if (index(addr, ".")) {
+                n = split(addr, groups, ":")
+                split(groups[n], octets, ".")
+                sub(/[^:]+$/, sprintf("%x:%x", 256 * octets[1] + octets[2],
+                                      256 * octets[3] + octets[4]), addr)
+            }
+            split(addr, halves, "::")
+            left = padded_groups(halves[1])
+            if (!index(addr, "::")) return "x" left
+            right = padded_groups(halves[2])
+            gap = 32 - length(left) - length(right)
+            return "x" left substr("00000000000000000000000000000000", 1, gap) right
+        }
+        function padded_groups(text, groups, n, i, result) {
+            if (text == "") return ""
+            n = split(text, groups, ":")
+            for (i = 1; i <= n; i++)
+                result = result substr("0000", 1, 4-length(groups[i])) tolower(groups[i])
+            return result
+        }
+        function decimal_ipv6(addr, pos) {
+            if (!index(addr, ".")) return addr
+            match(addr, /[^:]+$/)
+            pos = RSTART
+            return substr(addr, 1, pos-1) decimal_ipv4(substr(addr, pos))
         }
         function ipv4_to_int(addr, octets) {
             split(addr, octets, ".")
@@ -1014,16 +816,32 @@ split_ip_families_from_file() {
                 } else {
                     print decimal_ipv4($0) >> out_v4
                 }
+                wrote4 = 1
                 valid++
                 next
             }
 
             if (is_valid_ipv6($0)) {
-                if (want_v6) print >> out_v6
+                if (want_v6) { print decimal_ipv6($0) >> out_v6; wrote6 = 1 }
                 valid++
+                next
             }
+            if (index($0, ":") && !index($0, "/") &&
+                split($0, endpoints, /[[:space:]]*-[[:space:]]*/) == 2 &&
+                is_valid_ipv6(endpoints[1]) && is_valid_ipv6(endpoints[2]) &&
+                ipv6_key(endpoints[1]) <= ipv6_key(endpoints[2])) {
+                if (want_v6) { print decimal_ipv6(endpoints[1]) " - " decimal_ipv6(endpoints[2]) >> out_v6; wrote6 = 1 }
+                valid++
+                next
+            }
+            if ($0 ~ /^[[:xdigit:]:.]+[.:]/) malformed++
         }
-        END { exit (valid == 0) }
+        END {
+            if (wrote4 && close(out_v4) != 0) exit 1
+            if (wrote6 && (out_v4 != out_v6 || !wrote4) && close(out_v6) != 0) exit 1
+            if (malformed) printf "Skipped %d malformed address row(s) in %s\n", malformed, FILENAME > "/dev/stderr"
+            exit (valid == 0)
+        }
     ' "${input_file}"
 }
 
@@ -1031,8 +849,8 @@ split_ip_families_from_file() {
 download_manual_allow_sources() {
     log "INFO" "Refreshing remote allowlist sources..."
 
-    local staging_v4="${TEMP_DIR}/allow_sources_v4"
-    local staging_v6="${TEMP_DIR}/allow_sources_v6"
+    local staging_v4="${TEMP_DIR}/allow_sources/v4"
+    local staging_v6="${TEMP_DIR}/allow_sources/v6"
     local -a urls=()
     local -A scheduled_files=()
     local url cache_name temp_file
@@ -1065,15 +883,19 @@ download_manual_allow_sources() {
 
     if [[ ${#urls[@]} -eq 0 ]]; then
         log "INFO" "No remote allowlist sources configured."
-        atomic_swap_directory "${staging_v4}" "${ALLOW_SOURCE_DIR_V4}" "${TEMP_DIR}/allow_sources_v4.backup"
-        atomic_swap_directory "${staging_v6}" "${ALLOW_SOURCE_DIR_V6}" "${TEMP_DIR}/allow_sources_v6.backup"
+        # Single Python transaction; its exit status reports publication failures.
+        # shellcheck disable=SC2310
+        publish_generation "${ALLOW_SOURCE_ROOT_DIR}" "${TEMP_DIR}/allow_sources" v4 v6 || die "Cannot publish allow sources"
         return 0
     fi
 
     for url in "${urls[@]}"; do
         cache_name=$(blocklist_cache_name_from_url "${url}")
-        [[ -n "${scheduled_files[${cache_name}]:-}" ]] && continue
-        scheduled_files[${cache_name}]=1
+        if [[ -n "${scheduled_files[${cache_name}]:-}" ]]; then
+            [[ ${scheduled_files[${cache_name}]} == "${url}" ]] || die "Allowlist cache key collision"
+            continue
+        fi
+        scheduled_files[${cache_name}]="${url}"
 
         temp_file=$(mktemp --tmpdir="${TEMP_DIR}") || die "Failed to create temp file for remote allowlist source."
         had_cached_copy=false
@@ -1120,8 +942,9 @@ download_manual_allow_sources() {
         rm -f "${temp_file}"
     done
 
-    atomic_swap_directory "${staging_v4}" "${ALLOW_SOURCE_DIR_V4}" "${TEMP_DIR}/allow_sources_v4.backup"
-    atomic_swap_directory "${staging_v6}" "${ALLOW_SOURCE_DIR_V6}" "${TEMP_DIR}/allow_sources_v6.backup"
+    # Single Python transaction; its exit status reports publication failures.
+    # shellcheck disable=SC2310
+    publish_generation "${ALLOW_SOURCE_ROOT_DIR}" "${TEMP_DIR}/allow_sources" v4 v6 || die "Cannot publish allow sources"
     log "INFO" "Remote allowlist source refresh complete."
 }
 
@@ -1185,8 +1008,8 @@ refresh_manual_domain_cache() {
     local domains_file="$2"
     local cache_dir_v4="$3"
     local cache_dir_v6="$4"
-    local stage_v4="${TEMP_DIR}/${label}_domains_v4"
-    local stage_v6="${TEMP_DIR}/${label}_domains_v6"
+    local stage_v4="${TEMP_DIR}/${label}_domains/v4"
+    local stage_v6="${TEMP_DIR}/${label}_domains/v6"
     local line domain family extra cache_base
     local any_satisfied=false
 
@@ -1195,8 +1018,9 @@ refresh_manual_domain_cache() {
 
     if [[ ! -f "${domains_file}" ]]; then
         log "INFO" "No manual ${label} domain file found at ${domains_file}"
-        atomic_swap_directory "${stage_v4}" "${cache_dir_v4}" "${TEMP_DIR}/${label}_domains_v4.backup"
-        atomic_swap_directory "${stage_v6}" "${cache_dir_v6}" "${TEMP_DIR}/${label}_domains_v6.backup"
+        # Single Python transaction; its exit status reports publication failures.
+        # shellcheck disable=SC2310
+        publish_generation "${cache_dir_v4%/*}" "${stage_v4%/*}" v4 v6 || die "Cannot publish domain cache"
         return 0
     fi
 
@@ -1251,29 +1075,77 @@ refresh_manual_domain_cache() {
         [[ "${any_satisfied}" == true ]] || die "Failed to resolve manual ${label} domain '${domain}' for every requested family and no cache exists."
     done <"${domains_file}"
 
-    atomic_swap_directory "${stage_v4}" "${cache_dir_v4}" "${TEMP_DIR}/${label}_domains_v4.backup"
-    atomic_swap_directory "${stage_v6}" "${cache_dir_v6}" "${TEMP_DIR}/${label}_domains_v6.backup"
+    # Single Python transaction; its exit status reports publication failures.
+    # shellcheck disable=SC2310
+    publish_generation "${cache_dir_v4%/*}" "${stage_v4%/*}" v4 v6 || die "Cannot publish domain cache"
     log "INFO" "Manual ${label} domain cache refresh complete."
 }
+
+# Policy order is significant: (countries minus remote blocks) plus all allows, then manual vetoes.
+build_family_ranges() (
+    # Match the previous policy-file glob without changing the caller's shell options.
+    shopt -s nullglob
+    shopt -u dotglob
+    local family="$1" remote_blocks="$2" output="$3"
+    local country="@${GENERATED_ALLOW_ROOT_DIR}/${family}" directory file
+    local generated="${TEMP_DIR}/generated.${family}"
+    local -a optimizer=(iprange "-${family#v}") fmt=() blocks=() allow=() veto=() files=()
+    local country_dir="${GENERATED_ALLOW_ROOT_DIR}/${family}" has_country=false
+    [[ -d ${country_dir} && -r ${country_dir} && -x ${country_dir} ]] ||
+        die "Required country directory is inaccessible: ${country_dir}"
+    for file in "${country_dir}"/*; do
+        [[ -f ${file} && -r ${file} ]] || die "Expected a readable country list: ${file}"
+        if [[ -s ${file} ]]; then has_country=true; fi
+    done
+    [[ ${has_country} == true ]] || die "Required ${family} country lists are empty"
+    [[ ${family} != v4 ]] || fmt=(--print-ranges)
+    if [[ ${USE_BLOCKLIST} == true ]]; then
+        [[ -d ${remote_blocks} && -r ${remote_blocks} && -x ${remote_blocks} ]] ||
+            die "Required blocklist directory is inaccessible: ${remote_blocks}"
+        files=("${remote_blocks}"/*)
+        for file in "${files[@]}"; do
+            [[ -f ${file} && -r ${file} ]] || die "Expected a readable blocklist: ${file}"
+        done
+        if ((${#files[@]})); then blocks=("@${remote_blocks}"); fi
+    fi
+    # main creates all policy directories. An absent veto directory is an error,
+    # including when nullglob would otherwise turn it into an empty policy.
+    for directory in "${ALLOW_DOMAIN_ROOT_DIR}" "${ALLOW_SOURCE_ROOT_DIR}" "${MANUAL_ALLOW_ROOT_DIR}" \
+        "${BLOCK_DOMAIN_ROOT_DIR}" "${MANUAL_BLOCK_ROOT_DIR}"; do
+        [[ -d ${directory}/${family} && -r ${directory}/${family} && -x ${directory}/${family} ]] ||
+            die "Required policy directory is inaccessible: ${directory}/${family}"
+        for file in "${directory}/${family}"/*; do
+            [[ -f ${file} && -r ${file} ]] || die "Expected a readable policy file: ${file}"
+            case ${directory} in
+                "${BLOCK_DOMAIN_ROOT_DIR}" | "${MANUAL_BLOCK_ROOT_DIR}") veto+=("${file}") ;;
+                *) allow+=("${file}") ;;
+            esac
+        done
+    done
+    local legacy="${IP_LIST_DIR}/manual.${family}"
+    if [[ -s "${legacy}" ]]; then
+        log "WARN" "Legacy manual allowlist detected: ${legacy}. Prefer ${MANUAL_ALLOW_ROOT_DIR}/${family}."
+        allow+=("${legacy}")
+    fi
+    # Without a remote subtraction or local override there is a single set difference.
+    if ((${#blocks[@]} == 0 || ${#allow[@]} == 0)); then
+        veto=("${blocks[@]}" "${veto[@]}")
+        allow=("${country}" "${allow[@]}")
+    else
+        "${optimizer[@]}" --print-binary "${country}" --except "${blocks[@]}" >"${generated}" || return
+        allow=("${generated}" "${allow[@]}")
+    fi
+    if ((${#veto[@]})); then veto=(--except "${veto[@]}"); fi
+    "${optimizer[@]}" "${fmt[@]}" "${allow[@]}" "${veto[@]}" >"${output}" || return
+    [[ -s "${output}" ]] || die "Required ${family} allowlist is empty after manual vetoes; existing firewall rules retained."
+)
 
 # Generate the final, optimized IP list files
 # Generation uses checked predicates for optional IPv6 and fallback inputs.
 generate_ip_list() {
     log "INFO" "Generating optimized IP range lists..."
 
-    # Enable nullglob so globs like *.v4 expand to empty arrays instead of a
-    # literal string when no files match. We restore the previous state before
-    # each normal return to avoid leaking shell options into later functions.
-    local nullglob_was_enabled=0
-    shopt -q nullglob && nullglob_was_enabled=1
-    shopt -s nullglob
-
     [[ -f "${COUNTRY_IPS_DOWNLOADER}" && -x "${COUNTRY_IPS_DOWNLOADER}" ]] || die "${COUNTRY_IPS_DOWNLOADER} script not found/executable"
-
-    # Optimizer command for IPv4: --ipset-reduce merges adjacent/overlapping ranges.
-    # IPv6 mode does not support --ipset-reduce on the deployed iprange version.
-    local iprange_cmd_v4=(iprange --ipset-reduce 20)
-    local iprange_cmd_v6=(iprange)
 
     # Run the downloader script to get .list.v4 and .list.v6 files
     local downloader_countries_arg
@@ -1301,123 +1173,12 @@ generate_ip_list() {
     refresh_manual_domain_cache allow "${MANUAL_ALLOW_DOMAINS_FILE}" "${ALLOW_DOMAIN_DIR_V4}" "${ALLOW_DOMAIN_DIR_V6}"
     refresh_manual_domain_cache block "${MANUAL_BLOCK_DOMAINS_FILE}" "${BLOCK_DOMAIN_DIR_V4}" "${BLOCK_DOMAIN_DIR_V6}"
 
-    local merged_allow_dir_v4="${TEMP_DIR}/allow_v4_merged"
-    local merged_allow_dir_v6="${TEMP_DIR}/allow_v6_merged"
-    local final_allow_dir_v4="${TEMP_DIR}/allow_v4_final"
-    local final_allow_dir_v6="${TEMP_DIR}/allow_v6_final"
-    local final_block_dir_v4="${TEMP_DIR}/block_v4_final"
-    local final_block_dir_v6="${TEMP_DIR}/block_v6_final"
-    local generated_stage_v4="${TEMP_DIR}/generated_allow_stage.v4"
-    local generated_stage_v6="${TEMP_DIR}/generated_allow_stage.v6"
-    local effective_stage_v4="${TEMP_DIR}/effective_allow_stage.v4"
-    local effective_stage_v6="${TEMP_DIR}/effective_allow_stage.v6"
-    mkdir -p "${merged_allow_dir_v4}" "${merged_allow_dir_v6}" "${final_allow_dir_v4}" "${final_allow_dir_v6}" \
-        "${final_block_dir_v4}" "${final_block_dir_v6}" ||
-        die "Failed to prepare merged allowlist directories."
-
-    # --- Optimize IPv4 List ---
-    if [[ "${USE_BLOCKLIST}" == true && -d "${BLOCK_LIST_CLEAN_V4_DIR}" ]] && compgen -G "${BLOCK_LIST_CLEAN_V4_DIR%/}/*" >/dev/null; then
-        log "INFO" "Building IPv4 allow base with remote blocklist subtraction..."
-        "${iprange_cmd_v4[@]}" @"${ALLOW_LIST_DIR_V4}" --except @"${BLOCK_LIST_CLEAN_V4_DIR}" >"${generated_stage_v4}"
+    build_family_ranges v4 "${BLOCK_LIST_DIR_V4}" "${IP_RANGE_FILE_V4}"
+    if [[ "${GEOBLOCK_IPV6}" == true ]]; then
+        build_family_ranges v6 "${BLOCK_LIST_DIR_V6}" "${IP_RANGE_FILE_V6}"
     else
-        log "INFO" "Building IPv4 allow base..."
-        "${iprange_cmd_v4[@]}" @"${ALLOW_LIST_DIR_V4}" >"${generated_stage_v4}"
+        rm -f -- "${IP_RANGE_FILE_V6}"
     fi
-
-    if [[ -s "${generated_stage_v4}" ]]; then
-        cp -f "${generated_stage_v4}" "${merged_allow_dir_v4}/generated.v4"
-    else
-        log "WARN" "Generated IPv4 allow base is empty after remote blocklist subtraction."
-    fi
-
-    copy_directory_contents_if_present "${ALLOW_DOMAIN_DIR_V4}" "${merged_allow_dir_v4}"
-    copy_directory_contents_if_present "${ALLOW_SOURCE_DIR_V4}" "${merged_allow_dir_v4}"
-    copy_directory_contents_if_present "${MANUAL_ALLOW_LIST_DIR_V4}" "${merged_allow_dir_v4}"
-    if [[ -s "${LEGACY_MANUAL_ALLOW_LIST_V4}" ]]; then
-        log "WARN" "Legacy manual IPv4 allowlist detected: ${LEGACY_MANUAL_ALLOW_LIST_V4}. Prefer ${MANUAL_ALLOW_LIST_DIR_V4}."
-        cp -f "${LEGACY_MANUAL_ALLOW_LIST_V4}" "${merged_allow_dir_v4}/legacy-manual.v4"
-    fi
-
-    # shellcheck disable=SC2310
-    directory_has_files "${merged_allow_dir_v4}" || die "No IPv4 allowlist inputs available after merging generated, remote, and manual sources."
-
-    log "INFO" "Optimizing IPv4 allow lists..."
-    "${iprange_cmd_v4[@]}" @"${merged_allow_dir_v4}" >"${effective_stage_v4}"
-    [[ -s "${effective_stage_v4}" ]] || die "Merged IPv4 allowlist is empty. Aborting."
-
-    cp -f "${effective_stage_v4}" "${final_allow_dir_v4}/effective.v4"
-    copy_directory_contents_if_present "${BLOCK_DOMAIN_DIR_V4}" "${final_block_dir_v4}"
-    copy_directory_contents_if_present "${MANUAL_BLOCK_LIST_DIR_V4}" "${final_block_dir_v4}"
-    # shellcheck disable=SC2310
-    if directory_has_files "${final_block_dir_v4}"; then
-        log "INFO" "Applying manual IPv4 blocklist veto..."
-        "${iprange_cmd_v4[@]}" @"${final_allow_dir_v4}" --except @"${final_block_dir_v4}" >"${IP_RANGE_FILE_V4}"
-    else
-        cp -f "${effective_stage_v4}" "${IP_RANGE_FILE_V4}"
-    fi
-
-    # CRITICAL safety check
-    [[ -s "${IP_RANGE_FILE_V4}" ]] || die "IPv4 range file ${IP_RANGE_FILE_V4} not found or empty. Aborting."
-    log "INFO" "IPv4 range list created at ${IP_RANGE_FILE_V4}"
-
-    # --- Generate IPv6 List ---
-    if [[ "${GEOBLOCK_IPV6}" != true ]]; then
-        log "INFO" "IPv6 Geo-blocking is disabled (Default). Skipping v6 list generation."
-        rm -f "${IP_RANGE_FILE_V6}"
-        ((nullglob_was_enabled == 1)) || shopt -u nullglob
-        return
-    fi
-
-    if [[ "${USE_BLOCKLIST}" == true && -d "${BLOCK_LIST_CLEAN_V6_DIR}" ]] && compgen -G "${BLOCK_LIST_CLEAN_V6_DIR%/}/*" >/dev/null; then
-        log "INFO" "Building IPv6 allow base with remote blocklist subtraction..."
-        "${iprange_cmd_v6[@]}" -6 @"${ALLOW_LIST_DIR_V6}" --except @"${BLOCK_LIST_CLEAN_V6_DIR}" >"${generated_stage_v6}"
-    else
-        log "INFO" "Building IPv6 allow base..."
-        "${iprange_cmd_v6[@]}" -6 @"${ALLOW_LIST_DIR_V6}" >"${generated_stage_v6}"
-    fi
-
-    if [[ -s "${generated_stage_v6}" ]]; then
-        cp -f "${generated_stage_v6}" "${merged_allow_dir_v6}/generated.v6"
-    else
-        log "WARN" "Generated IPv6 allow base is empty after remote blocklist subtraction."
-    fi
-
-    copy_directory_contents_if_present "${ALLOW_DOMAIN_DIR_V6}" "${merged_allow_dir_v6}"
-    copy_directory_contents_if_present "${ALLOW_SOURCE_DIR_V6}" "${merged_allow_dir_v6}"
-    copy_directory_contents_if_present "${MANUAL_ALLOW_LIST_DIR_V6}" "${merged_allow_dir_v6}"
-    if [[ -s "${LEGACY_MANUAL_ALLOW_LIST_V6}" ]]; then
-        log "WARN" "Legacy manual IPv6 allowlist detected: ${LEGACY_MANUAL_ALLOW_LIST_V6}. Prefer ${MANUAL_ALLOW_LIST_DIR_V6}."
-        cp -f "${LEGACY_MANUAL_ALLOW_LIST_V6}" "${merged_allow_dir_v6}/legacy-manual.v6"
-    fi
-
-    # shellcheck disable=SC2310
-    if ! directory_has_files "${merged_allow_dir_v6}"; then
-        die "Required IPv6 allowlist is empty; existing firewall rules retained."
-    fi
-
-    log "INFO" "Optimizing IPv6 allow lists..."
-    "${iprange_cmd_v6[@]}" -6 @"${merged_allow_dir_v6}" >"${effective_stage_v6}"
-    if [[ ! -s "${effective_stage_v6}" ]]; then
-        die "Required IPv6 allowlist is empty; existing firewall rules retained."
-    fi
-
-    cp -f "${effective_stage_v6}" "${final_allow_dir_v6}/effective.v6"
-    copy_directory_contents_if_present "${BLOCK_DOMAIN_DIR_V6}" "${final_block_dir_v6}"
-    copy_directory_contents_if_present "${MANUAL_BLOCK_LIST_DIR_V6}" "${final_block_dir_v6}"
-    # shellcheck disable=SC2310
-    if directory_has_files "${final_block_dir_v6}"; then
-        log "INFO" "Applying manual IPv6 blocklist veto..."
-        "${iprange_cmd_v6[@]}" -6 @"${final_allow_dir_v6}" --except @"${final_block_dir_v6}" >"${IP_RANGE_FILE_V6}"
-    else
-        cp -f "${effective_stage_v6}" "${IP_RANGE_FILE_V6}"
-    fi
-
-    if [[ ! -s "${IP_RANGE_FILE_V6}" ]]; then
-        die "Required IPv6 allowlist is empty; existing firewall rules retained."
-    fi
-
-    log "INFO" "IPv6 range list created at ${IP_RANGE_FILE_V6}"
-    ((nullglob_was_enabled == 1)) || shopt -u nullglob
 }
 
 validate_runtime_lists() {
@@ -1698,18 +1459,21 @@ main() {
     if [[ "${USE_BLOCKLIST}" == true ]]; then
         # shellcheck disable=SC2310
         download_blocklists || die "Blocklist refresh failed without complete validated fallback; live rules unchanged."
-        separate_ip_families
     fi
 
     # Generate final ranges; unusable required inputs abort before kernel changes.
+    # Pin both country families against concurrent standalone downloader runs.
+    exec 8<"${GENERATED_ALLOW_ROOT_DIR}"
+    flock -x 8 || die "Cannot lock GeoIP generation"
     generate_ip_list
+    exec 8<&-
 
     apply_rules_nftables
 
     local count_v4 count_v6=0
     count_v4=$(wc -l <"${IP_RANGE_FILE_V4}")
     [[ "${GEOBLOCK_IPV6}" == false ]] || count_v6=$(wc -l <"${IP_RANGE_FILE_V6}")
-    log "INFO" "Applied ${count_v4} IPv4 and ${count_v6} IPv6 networks in $((SECONDS - started))s."
+    log "INFO" "Applied ${count_v4} IPv4 and ${count_v6} IPv6 set entries in $((SECONDS - started))s."
     log "INFO" "Configuration completed successfully."
 }
 

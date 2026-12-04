@@ -1,8 +1,8 @@
 # Operational scripts
 
-Run `SCRIPT --help` for its command syntax. Scripts here are executable entry
-points, except `media/media_common.sh`, which must remain beside the media
-commands that source it. These files are independent of the provisioner.
+Run `SCRIPT --help` for the syntax of an executable entry point. The firewall
+and media commands also use adjacent helper files. Their installation
+requirements are listed below. All operational scripts are independent of the provisioner.
 
 ## Configuration and installation
 
@@ -23,6 +23,8 @@ Use `--check-config` where supported. It checks configuration and, for some
 components, referenced paths; it does not prove that the remote service,
 hardware or eventual operation works. No real sidecar is needed for `--help`.
 
+Install `firewall_common.sh` and `firewall_cache.py` beside `geo_ip_downloader.sh` and `ip_blocker.sh`. The shell library handles DNS, logging and input checks. The Python helper publishes cache generations.
+
 ## Deployment matrix
 
 All Bash commands need the Linux/GNU baseline described in the root README.
@@ -36,8 +38,8 @@ Docker access grants substantial control over the host even without UID 0.
 | `npm_cleaner.sh` | findutils | Certificate tree reader for preview, writer for deletion; `.env` |
 | `npmplus_ech_cloudflare.sh` | POSIX shell, curl, jq, OpenSSL, flock | NPMplus ECH hook; API token in an owner-only `.env` |
 | `docker_network.sh` | Docker CLI/daemon | Docker access; `.env`; verifies explicitly requested driver, IPv6 and IPAM settings |
-| `geo_ip_downloader.sh` | curl, AWK; md5sum for RIPE | List directory writer; optional `.env`; invoked by `ip_blocker.sh` |
-| `ip_blocker.sh` | iprange 2.0+ with IPv6/directory/filelist features; native nftables; curl, flock | Root; downloader beside it, firewall `.env` and configured list trees |
+| `geo_ip_downloader.sh` | curl, AWK, Python 3, flock; md5sum for RIPE | List directory writer; optional `.env`; invoked by `ip_blocker.sh` |
+| `ip_blocker.sh` | iprange 2.0+ with IPv6/directory/filelist features; native nftables; curl, Python 3, flock, sha256sum | Root; downloader beside it, firewall `.env` and configured list trees |
 | `ethtool_optimizations.sh` | ethtool | Root or appropriate network capability; `.env` |
 | `devices.sh` | udevadm | Normal user; no sidecar; reads USB metadata |
 | `power_state.sh` | mosquitto_pub with options-file support | Sysfs/options reader and MQTT socket access; `.env` plus private `.conf` |
@@ -146,7 +148,7 @@ only its exact validated cache, preserving the last-success timestamp. If requir
 data is still missing, the run fails and **live rules stay unchanged**. With remote
 blocking enabled, this also applies to missing blocklists: no silent downgrade
 to GeoIP-only. Summaries report fresh/cached GeoIP and blocklist counts and
-oldest cache age. The firewall also reports resulting network counts and duration.
+oldest cache age. The firewall also reports resulting set entry counts and duration.
 There is intentionally no cache-age cutoff: operator-visible stale data is
 preferable to silently losing the policy.
 
@@ -157,17 +159,25 @@ power-of-two count. RIPE IPv4 cache files containing CIDRs are rejected.
 If neither a fresh download nor a valid cache is available, the run fails and
 active rules stay intact.
 
-The kernel update is one checked nft transaction. Cache directories use staged
-renames and rollback, **not** one atomic multi-directory transaction. If
-interrupted during replacement or rollback fails, the named `.ipblocker.*` or
-`.geoip.*` directory retains recovery copies. Stop retries and inspect the
-active/backup directories before choosing which to restore; do not delete
-recovery data blindly. Country data is replaceable, but restoring the previous
-cache should be an explicit operator action.
+The optimizer emits IPv4 intervals and IPv6 CIDRs. Remote feeds accept addresses,
+CIDRs and ordered endpoint ranges in either family. Malformed address rows produce
+a summary diagnostic. Each source is parsed once per update. A previous result
+can be reused when SHA-256 matches the new raw input, parser version, IPv6 mode
+and both staged derivatives, including an absent family. An unusable fresh input
+can still fall back to the exact previous raw source. Feed files and manual policy
+files retain their identities even when directories contain spaces or brackets.
 
-The stable `IP_BLOCKER_LOCK_DIR/lock` uses `flock`; never unlink it while a
-run is active. Do not launch the standalone downloader concurrently against the
-same output tree. The service does not wait for Docker or network-online;
+**Cache publication.** On Linux the filesystem holding the lists must support
+`renameat2(RENAME_EXCHANGE)`. Each cache publishes its validated raw/IPv4/IPv6
+or IPv4/IPv6 directories as one generation. Existing directory paths become
+relative symlinks into `.active-generation`. Their old contents stay accessible
+during migration. The writer syncs staged files and directories before the exchange.
+Keep separately managed symlinks outside these generated cache paths. The raw
+index belongs to its generation; the old standalone index is supported for migration.
+
+The firewall holds its stable `IP_BLOCKER_LOCK_DIR/lock` throughout the run.
+The downloader and firewall also lock the GeoIP output directory while generating
+and consuming its two families. The service does not wait for Docker or network-online;
 failed runs retry after 60 seconds. No tables are restored at reboot: router/OCI
 restrictions remain important until the first successful run. See the
 [unit guide](../../systemd/README.md).
@@ -196,7 +206,7 @@ change instantly. These limits follow the [kernel flowtable design](https://docs
 
 ### Install and verify
 
-Install `ip_blocker.sh` and `geo_ip_downloader.sh` in the same directory. Configure
+Install `ip_blocker.sh`, `geo_ip_downloader.sh`, `firewall_common.sh` and `firewall_cache.py` in the same directory. Configure
 the firewall using [`ip_blocker.env.example`](ip_blocker.env.example), then run
 `ip_blocker.sh --check-config`. Preserve host-specific sidecars when replacing
 scripts. NAT is configured separately as described above.

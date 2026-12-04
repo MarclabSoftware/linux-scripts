@@ -11,7 +11,7 @@ readonly REPO_ROOT FIREWALL_SCRIPT GEOIP_SCRIPT
 
 if (($# == 0)); then
     failures=0
-    for scenario in missing_interface invalid_blocklist rollback_firewall rollback_downloader interrupt_firewall interrupt_downloader downloader_policy downloader_providers manual_parser; do
+    for scenario in missing_interface invalid_blocklist incomplete_generation interrupted_migration downloader_policy downloader_providers manual_parser; do
         # A fresh shell keeps errexit active inside the code under test.
         if bash "${BASH_SOURCE[0]}" "${scenario}"; then
             printf 'PASS firewall safety: %s\n' "${scenario}"
@@ -90,38 +90,38 @@ case "$1" in
             exit 1
         fi
         ;;
-    rollback_firewall | rollback_downloader | interrupt_firewall | interrupt_downloader)
+    incomplete_generation | interrupted_migration)
         scenario="$1"
-        script="${FIREWALL_SCRIPT}"
-        [[ "${scenario}" != *_downloader ]] || script="${GEOIP_SCRIPT}"
-        mkdir -p "${TEST_TMP}/active" "${TEST_TMP}/stage/new"
-        printf 'last-good\n' >"${TEST_TMP}/active/list"
-        set +e
-        (
-            # shellcheck disable=SC1090
-            source "${script}"
-            TEMP_DIR="${TEST_TMP}/stage"
-            CLEANUP_REGISTERED=true
-            trap 'exit 143' TERM
-            trap cleanup EXIT
-            mv() {
-                local -a original_args=("$@")
-                while [[ "$1" == -- || "$1" == -T ]]; do shift; done
-                if [[ "${scenario}" == interrupt_* ]]; then
-                    command mv "${original_args[@]}"
-                    kill -TERM "${BASHPID}"
-                    return
-                fi
-                [[ "$1" != "${TEMP_DIR}/new" && "$1" != "${TEMP_DIR}/backup" ]] || return 1
-                command mv "${original_args[@]}"
-            }
-            atomic_swap_directory "${TEMP_DIR}/new" "${TEST_TMP}/active" "${TEMP_DIR}/backup"
-        ) >"${TEST_TMP}/output" 2>&1
-        status=$?
-        set -e
-        [[ "${status}" != 0 ]]
-        grep -qxF last-good "${TEST_TMP}/stage/backup/list"
-        grep -Fq "${TEST_TMP}/stage" "${TEST_TMP}/output"
+        # Both entry points exercise the shared publisher in their integration tests.
+        # shellcheck disable=SC1090
+        source "${FIREWALL_SCRIPT}"
+        cache="${TEST_TMP}/active"
+        staged="${TEST_TMP}/stage"
+        mkdir -p -- "${cache}"/{v4,v6} "${staged}"/{v4,v6}
+        for family in v4 v6; do
+            printf 'last-good\n' >"${cache}/${family}/list"
+            printf 'new\n' >"${staged}/${family}/list"
+        done
+        if [[ ${scenario} == incomplete_generation ]]; then
+            # A missing second family is detected before committing the new one.
+            mv -- "${staged}/v6" "${TEST_TMP}/held"
+            # shellcheck disable=SC2310
+            if publish_generation "${cache}" "${staged}" v4 v6 2>/dev/null; then exit 1; fi
+            mv -- "${TEST_TMP}/held" "${staged}/v6"
+        else
+            # Reconstruct a process killed after migrating v4, immediately before
+            # the v6 exchange. Both old families remain readable via public paths.
+            mkdir -- "${cache}/.active-generation"
+            mv -- "${cache}/v4" "${cache}/.active-generation/v4"
+            ln -s -- .active-generation/v4 "${cache}/v4"
+            ln -s -- .active-generation/v6 "${cache}/.active-generation/v6"
+        fi
+        for family in v4 v6; do grep -qxF last-good "${cache}/${family}/list"; done
+        publish_generation "${cache}" "${staged}" v4 v6
+        for family in v4 v6; do
+            grep -qxF new "${cache}/${family}/list"
+            grep -qxF last-good "${staged}/${family}/list"
+        done
         ;;
     downloader_policy)
         # Real downloader entrypoint, synthetic HTTP responses only. No private env.
@@ -244,9 +244,9 @@ case "$1" in
             [[ "$2" == A ]] || exit 99
             printf '192.0.2.1\n' >"$3"
         }
-        refresh_manual_domain_cache allow "${TEST_TMP}/domains" "${TEST_TMP}/domains4" "${TEST_TMP}/domains6"
-        grep -qxF '192.0.2.1' "${TEST_TMP}/domains4/dual.example.v4"
-        [[ ! -e "${TEST_TMP}/domains6/v6.example.v6" ]]
+        refresh_manual_domain_cache allow "${TEST_TMP}/domains" "${TEST_TMP}/domain-cache/v4" "${TEST_TMP}/domain-cache/v6"
+        grep -qxF '192.0.2.1' "${TEST_TMP}/domain-cache/v4/dual.example.v4"
+        [[ ! -e "${TEST_TMP}/domain-cache/v6/v6.example.v6" ]]
         ;;
     *) exit 2 ;;
 esac

@@ -12,7 +12,7 @@ for script in "${REPO_ROOT}/src/scripts/"*.sh "${REPO_ROOT}/src/scripts/media/"*
     cp -- "${script}" "${TEST_TMP}/scripts/${relative}"
 done
 for script in "${TEST_TMP}/scripts/"*.sh "${TEST_TMP}/scripts/media/"*.sh; do
-    [[ "${script##*/}" != media_common.sh ]] || continue
+    [[ -x ${script} ]] || continue # Sourced libraries have no CLI.
     bash "${script}" --help >"${TEST_TMP}/help" 2>"${TEST_TMP}/error"
     grep -qi 'usage:' "${TEST_TMP}/help"
 done
