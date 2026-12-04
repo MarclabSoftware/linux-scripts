@@ -365,15 +365,15 @@ read_phase_state() {
     printf '%s\n' "${stored_boot_id}"
 }
 
-write_phase_state() {
-    local state_boot_id="$1"
-    local state_dir="${STATE_F%/*}"
-
+write_phase_state() (
+    local state_boot_id="$1" state_dir="${STATE_F%/*}" temporary
     [[ -n "${state_dir}" ]] || state_dir="/"
-    install -d -m 0700 -- "${state_dir}"
-    printf '%s\n' "${state_boot_id}" >"${STATE_F}"
-    chmod 0600 -- "${STATE_F}"
-}
+    install -d -m 0700 -- "${state_dir}" || return
+    temporary="$(mktemp -- "${state_dir}/.init-state.XXXXXXXX")" || return
+    trap 'rm -f -- "${temporary}"' EXIT
+    printf '%s\n' "${state_boot_id}" >"${temporary}" || return
+    mv -fT -- "${temporary}" "${STATE_F}"
+)
 
 run_phase_one() {
     printf '\nProvisioning phase 1: update and pre-reboot configuration\n'

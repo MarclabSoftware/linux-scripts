@@ -144,6 +144,24 @@ fi
 
 printf '%s\n' "${boot_one}" >"${boot_id_file}"
 
+# A failed publication must leave the next invocation free to retry phase one.
+cat >"${fake_bin}/mv" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "${*: -1}" == "${INIT_STATE_FILE}" ]]; then exit 42; fi
+exec /usr/bin/mv "$@"
+MOCK
+chmod +x -- "${fake_bin}/mv"
+set +e
+run_init >/dev/null 2>&1
+publication_status=$?
+set -e
+if ((publication_status == 0)); then
+    printf 'init ignored a failed phase marker publication\n' >&2
+    exit 1
+fi
+"${root_command[@]}" test ! -e "${state_file}"
+rm -- "${fake_bin}/mv"
+
 run_init >/dev/null
 "${root_command[@]}" test -f "${state_file}"
 "${root_command[@]}" grep -Fx "${boot_one}" "${state_file}" >/dev/null
