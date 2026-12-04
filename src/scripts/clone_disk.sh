@@ -1,31 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2250
 
-###############################################################################
-# Guided System Clone Script (Raspberry Pi and x86)
-#
-# Creates a bootable file-level clone of the running Linux system to an external
-# drive for supported layouts.
-#
-# Key Features:
-# - Auto-Detection: Identifies source disk, boot mount, and partition table type.
-# - Fail-Fast Safety: Aborts on unsupported layouts instead of guessing.
-# - Boot Safety: Generates fresh UUIDs and patches /etc/fstab, cmdline, and loaders.
-# - Optimization: SSD-friendly formatting and smart rsync exclusions (caches, tmp).
-# - Robustness: Strict error handling, safe cleanup traps, and LVM/LUKS guards.
-#
-# Usage: sudo ./clone_disk.sh
-#
-# Requirements: rsync, parted, mkfs.*, blkid, lsblk, findmnt
-# Supported: ext4 root + single vfat boot mount + RPi firmware or systemd-boot
-###############################################################################
-
-# Enable strict mode:
-# -E: Inherit traps (ERR, DEBUG, RETURN) in functions.
-# -e: Exit immediately if a command exits with a non-zero status.
-# -u: Treat unset variables as an error.
-# -o pipefail: The return value of a pipeline is the status of the last
-#              command to exit with a non-zero status, or zero if all exit ok.
+# Interactive file-level clone of an ext4 root and one FAT boot partition.
+# Rewriting boot references is essential: a clone must boot from its own disk
+# when the source is still attached. Unsupported storage layouts abort before
+# formatting. See --help for the supported bootloaders and operating modes.
 set -Eeuo pipefail
 
 if [[ "${BASH_SOURCE[0]}" == "$0" && ("${1:-}" == --help || "${1:-}" == -h) ]]; then
