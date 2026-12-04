@@ -15,6 +15,7 @@ export IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent
 (
     # shellcheck source=src/scripts/ip_blocker.sh
     source "${REPO_ROOT}/src/scripts/ip_blocker.sh"
+    IFS=$'\n\t'
     DNS_SERVERS=192.0.2.53
     dig() {
         [[ " $* " == *' +time=2 '* && " $* " == *' +tries=1 '* ]] || exit 94
@@ -22,15 +23,15 @@ export IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent
         [[ "${*: -1}" != A ]] || printf 'edge.lists.example.net.\n192.0.2.80\n'
         [[ "${*: -1}" != AAAA ]] || printf ';; communications error: timed out\n2001:db8::80\n'
     }
-    resolve_opts_str='' cached=''
-    build_resolve_options_for_url https://fresh.example resolve_opts_str
+    declare -a opts=() cached=()
+    build_resolve_options_for_url https://fresh.example opts
     build_resolve_options_for_url https://fresh.example/again cached
     queries=$(wc -l <"${TEST_TMP}/dns")
-    [[ ${queries} == 2 && ${cached} == "${resolve_opts_str}" ]]
-    [[ "${resolve_opts_str}" == '--resolve fresh.example:443:192.0.2.80,[2001:db8::80]' ]]
+    [[ ${queries} == 2 && ${cached[*]} == "${opts[*]}" ]]
+    [[ ${#opts[@]} == 2 && ${opts[0]} == --resolve && ${opts[1]} == 'fresh.example:443:192.0.2.80,[2001:db8::80]' ]]
     DNS_SERVERS=''
-    build_resolve_options_for_url https://native-resolver.example resolve_opts_str
-    [[ -z "${resolve_opts_str}" ]]
+    build_resolve_options_for_url https://native-resolver.example opts
+    ((${#opts[@]} == 0))
 )
 
 # Exactly one retry owner; no final backoff and no whole-provider retries.
@@ -94,7 +95,6 @@ done
 python3 - "${REPO_ROOT}" <<'PY'
 import http.server
 import pathlib
-import shlex
 import subprocess
 import sys
 import threading
@@ -126,15 +126,15 @@ with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
 source "$1"
 DNS_SERVERS=192.0.2.53
 RESOLVED_HOSTS_CACHE[lists.example]="$3"
-resolved_options=''
+declare -a resolved_options=()
 build_resolve_options_for_url "$2" resolved_options
-printf '%s' "$resolved_options"
+printf '%s\\n' "${resolved_options[@]}"
 ''', "resolve-test", str(path), url, addresses],
                 check=True, capture_output=True, text=True,
             )
             response = subprocess.run(
                 ["curl", "--noproxy", "*", "-fsS", "--connect-timeout", "1",
-                 "--max-time", "3", *shlex.split(result.stdout), url],
+                 "--max-time", "3", *result.stdout.splitlines(), url],
                 check=True, capture_output=True, timeout=5,
             )
             assert response.stdout == b"ok", addresses

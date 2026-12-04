@@ -11,46 +11,46 @@
 # so its policy and list directory override this script's sidecar defaults.
 set -Eeuo pipefail
 
-###################
-# Global Constants
-###################
+print_usage() {
+    cat <<'HELP'
+Usage: geo_ip_downloader.sh [-c 'PROVIDER:CC,CC;PROVIDER:CC'] [-6 true|false] [-o DIR] [-C]
+Download country lists and publish their validated IPv4 and IPv6 files together.
 
-# Get the script's absolute directory
+  -c SPEC            Required on the command line or via GEOIP_COUNTRIES.
+                     ipdeny supplies aggregated zones; ripe supplies allocations
+                     registered with RIPE NCC; nirsoft is IPv4-only.
+  -6 true|false      Require IPv6 lists (default true). Use false for nirsoft.
+  -o DIR             Absolute output root, overriding GEOIP_ALLOW_ROOT_DIR.
+                     Default: lists/allow/generated beside the scripts unless
+                     IP_BLOCKER_LIST_DIR selects another list directory.
+  -C, --check-config Check configuration without downloading or publishing.
+  -h, --help         Print help and exit.
+
+Example: geo_ip_downloader.sh --check-config -c 'ripe:IT,FR;ipdeny:DE'
+Use GEOIP_ENV_FILE to select a file other than geo_ip_downloader.env. The user
+running a refresh needs write access to the output root. Install firewall_common.sh
+and firewall_cache.py beside this script.
+HELP
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == -h || ${1:-} == --help) ]]; then
+    print_usage
+    exit 0
+fi
+
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 readonly SCRIPT_DIR
 # shellcheck source=src/scripts/firewall_common.sh
 source "${SCRIPT_DIR}/firewall_common.sh"
 
-load_environment() {
-    local env_file="${GEOIP_ENV_FILE:-${SCRIPT_DIR}/geo_ip_downloader.env}"
-    local env_mode
-
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] || {
-        printf 'geo_ip_downloader: environment file is not readable: %s\n' "${env_file}" >&2
-        exit 1
-    }
-    env_mode="$(stat -c '%a' "${env_file}")"
-    (((8#${env_mode} & 8#022) == 0)) || {
-        printf 'geo_ip_downloader: environment file must not be group/world writable: %s\n' "${env_file}" >&2
-        exit 1
-    }
-
-    set -a
-    # The environment file is trusted administrator-controlled shell syntax.
-    # shellcheck disable=SC1090
-    source "${env_file}"
-    set +a
-}
-
-load_environment
+firewall_load_environment "${GEOIP_ENV_FILE:-${SCRIPT_DIR}/geo_ip_downloader.env}"
 
 declare ALLOW_ROOT_DIR="${GEOIP_ALLOW_ROOT_DIR:-${IP_BLOCKER_LIST_DIR:-${SCRIPT_DIR}/lists}/allow/generated}"
 # Define the output directories for allowed lists
 declare ALLOW_DIR_V4="${ALLOW_ROOT_DIR}/v4"
 declare ALLOW_DIR_V6="${ALLOW_ROOT_DIR}/v6"
 # Required commands for dependency checks (base set; provider-specific added later)
-readonly REQUIRED_COMMANDS=(curl grep sed awk cut cp flock python3)
+readonly REQUIRED_COMMANDS=(curl grep awk cp flock python3)
 # Max concurrent download jobs for parallel processing
 readonly MAX_DOWNLOAD_JOBS="${GEOIP_MAX_DOWNLOAD_JOBS:-4}"
 # Maximum download retry attempts (exponential backoff: 2s, 4s, 8s...)
@@ -71,18 +71,6 @@ declare CHECK_CONFIG=false
 declare FRESH_LISTS=0 CACHED_LISTS=0 OLDEST_CACHE=0
 declare -a MISSING_EXPECTED_FILES=()
 
-# Configures signal traps for robust cleanup and interrupt handling.
-setup_signal_handlers() {
-    # Handle ERR (any command failure)
-    trap 'handle_error $LINENO' ERR
-    # Handle SIGINT (Ctrl+C)
-    trap 'log "INFO" "Received SIGINT"; exit 130' INT
-    # Handle SIGTERM (kill)
-    trap 'log "INFO" "Received SIGTERM"; exit 143' TERM
-    # Handle EXIT (any script exit)
-    trap 'cleanup' EXIT
-}
-
 # Cleans up temporary resources, primarily the temp directory.
 # This function is called automatically on script EXIT.
 cleanup() {
@@ -95,62 +83,35 @@ cleanup() {
 # Argument Parsing
 ###################
 
-# Displays the help message and exits.
-print_usage() {
-    local exit_code="${1:-1}"
-
-    cat <<EOF
-
-Usage: $0 -c PROVIDER:COUNTRIES_LIST[;PROVIDER2:LIST2...] [-6 true|false] [-o DIRECTORY] [-C] [-h]
-
-Description:
-    Downloads and parses Geo-IP lists from specified providers.
-    Generates standardized .list.v4 and .list.v6 files in the 'lists/allow/generated/v4' and 'v6' directories.
-
-Options:
-    -c syntax   Provider and country list specification. [Mandatory]
-                Format: 'provider:CC,CC;provider:CC'
-
-                Examples:
-                  Single provider:   'ipdeny:US,CA'
-                  Multiple providers: 'ripe:IT,FR;ipdeny:CN,KR;nirsoft:DE'
-
-    -6 boolean  Enable IPv6 lists; false skips IPv6 downloads/processing.
-    -o path     Absolute output root; overrides GEOIP_ALLOW_ROOT_DIR.
-    -C          Validate configuration without downloading lists.
-    -h, --help  Display this help message.
-
-Providers:
-    ipdeny      - Aggregated country zones (IPv4 & IPv6).
-    ripe        - RIPE NCC allocation data, not a worldwide location database.
-    nirsoft     - IPv4 ranges in CSV; requires -6 false.
-EOF
-    exit "${exit_code}"
-}
-
 # Parses command-line options using getopts.
 parse_arguments() {
-    [[ "${1:-}" != --help ]] || print_usage 0
-    [[ "${1:-}" != --check-config ]] || set -- -C "${@:2}"
     local opt OPTARG OPTIND=1
-    while getopts ":c:6:o:hC" opt; do
+    while getopts ":c:6:o:hC-:" opt; do
+        # getopts returns long options as "-" with the name in OPTARG.
+        [[ ${opt} != - ]] || opt="--${OPTARG}"
         case ${opt} in
             c) ALLOWED_COUNTRIES_SYNTAX="${OPTARG}" ;;
             6) REQUIRE_IPV6_LISTS="${OPTARG}" ;;
             o) ALLOW_ROOT_DIR="${OPTARG}" ;;
-            C) CHECK_CONFIG=true ;;
-            h) print_usage 0 ;;
+            C | --check-config) CHECK_CONFIG=true ;;
+            h | --help)
+                print_usage
+                exit 0
+                ;;
             \?)
                 log "ERROR" "Invalid option: -${OPTARG}"
-                print_usage
+                print_usage >&2
+                exit 1
                 ;;
             :)
                 log "ERROR" "The option -${OPTARG} requires an argument"
-                print_usage
+                print_usage >&2
+                exit 1
                 ;;
             *)
-                log "ERROR" "Unexpected option parser state"
-                print_usage
+                log "ERROR" "Invalid option: ${opt}"
+                print_usage >&2
+                exit 1
                 ;;
         esac
     done
@@ -170,12 +131,6 @@ parse_arguments() {
         0 | false) REQUIRE_IPV6_LISTS=false ;;
         *) die "GEOIP_REQUIRE_IPV6 must be 0, 1, true or false" ;;
     esac
-
-    # The -c (countries) option is non-negotiable.
-    if [[ -z "${ALLOWED_COUNTRIES_SYNTAX}" ]]; then
-        log "ERROR" "Country/Provider syntax (-c) is mandatory."
-        print_usage
-    fi
 }
 
 # Normalizes and validates the provider/country syntax before any downloads start.
@@ -206,28 +161,13 @@ normalize_and_validate_country_syntax() {
 # Utility Functions
 ###################
 
-# Verifies that all required external commands are installed.
-# @param $1 (optional) Space-separated list of extra commands to check
+# Check each command supplied by the caller and report missing tools together.
 check_dependencies() {
-    local missing_commands=()
-    local -a all_commands=("${REQUIRED_COMMANDS[@]}")
-
-    # Append provider-specific commands if requested
-    if [[ -n "${1:-}" ]]; then
-        read -ra extra <<<"$1"
-        all_commands+=("${extra[@]}")
-    fi
-
-    for cmd in "${all_commands[@]}"; do
+    local cmd
+    local -a missing_commands=()
+    for cmd in "$@"; do
         command -v "${cmd}" >/dev/null 2>&1 || missing_commands+=("${cmd}")
     done
-
-    # Specifically check if awk has the log() function, which is
-    # required for the RIPE provider's CIDR calculation.
-    if ! awk 'BEGIN { exit !(log(8)/log(2) == 3) }' 2>/dev/null; then
-        missing_commands+=("awk (with 'log' function support)")
-    fi
-
     [[ ${#missing_commands[@]} -eq 0 ]] || die "Missing commands/features: ${missing_commands[*]}"
 }
 
@@ -241,13 +181,7 @@ download_file() {
     local temp_outfile="$2"
     local retries=0
     local -a resolve_opts=()
-    local resolve_opts_str=""
-
-    # 1. Handle custom DNS resolution if DNS_SERVERS is set (for early boot stability)
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        build_resolve_options_for_url "${url}" resolve_opts_str
-        [[ -n "${resolve_opts_str}" ]] && read -ra resolve_opts <<<"${resolve_opts_str}"
-    fi
+    build_resolve_options_for_url "${url}" resolve_opts
 
     while ((retries < MAX_DOWNLOAD_RETRIES)); do
         # -sSLf: Silent, follow redirects, fail fast on server errors (4xx, 5xx)
@@ -824,7 +758,7 @@ main() {
     log_dns_config
 
     # 2. Check for all required tools
-    check_dependencies
+    check_dependencies "${REQUIRED_COMMANDS[@]}"
 
     # dig is required only when DNS_SERVERS is set (early-boot DNS override)
     if [[ -n "${DNS_SERVERS:-}" ]] && ! command -v dig >/dev/null 2>&1; then

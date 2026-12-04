@@ -4,9 +4,23 @@
 # traps and exit status. Cache successful lookups for the lifetime of this shell.
 declare -A RESOLVED_HOSTS_CACHE=()
 
-# Standardized logging function
+# Load an optional trusted shell sidecar. Reject unsafe permissions
+# before sourcing it. Export assignments for child downloads and keep the caller's
+# original allexport setting when the file has been read.
+firewall_load_environment() {
+    local env_file="$1" env_mode shell_flags="$-"
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] || die "environment file is not readable: ${env_file}"
+    env_mode=$(stat -c '%a' -- "${env_file}") || die "cannot inspect environment file: ${env_file}"
+    (((8#${env_mode} & 8#022) == 0)) || die "environment file must not be group/world writable: ${env_file}"
+    set -a
+    # shellcheck disable=SC1090
+    source "${env_file}"
+    [[ ${shell_flags} == *a* ]] || set +a
+}
+
+# Write diagnostics to stderr so callers can capture data on stdout.
 log() {
-    # Uses printf builtin %()T for timestamp (no subshell, no external process)
     printf '[%(%Y-%m-%d %H:%M:%S)T] [%s] [PID:%d] %s\n' -1 "$1" "${BASHPID:-$$}" "$2" >&2
 }
 
@@ -30,6 +44,15 @@ handle_error() {
     exit "${exit_code}"
 }
 
+# Only an executing entry point installs traps. Its own cleanup function owns
+# staging files; EXIT runs it after normal completion or either handled signal.
+setup_signal_handlers() {
+    trap 'handle_error $LINENO' ERR
+    trap 'log INFO "Received SIGINT"; exit 130' INT
+    trap 'log INFO "Received SIGTERM"; exit 143' TERM
+    trap cleanup EXIT
+}
+
 # Logs the current DNS configuration for early-boot stability.
 log_dns_config() {
     if [[ -n "${DNS_SERVERS:-}" ]]; then
@@ -46,6 +69,7 @@ log_dns_config() {
 _resolve_hostname() {
     local host="$1" result_var="${2:-}" answer=""
     local -a ips=() servers=() resolved=() rrtypes=(A AAAA)
+    local IFS=$' \t\n' # DNS_SERVERS uses shell whitespace, cached addresses use spaces.
     local ip rrtype ns
 
     if [[ -n "${DNS_SERVERS:-}" ]]; then
@@ -78,7 +102,8 @@ _resolve_hostname() {
     fi
 }
 
-# Parses an HTTP(S) URL into host and port using shell parameter expansion only.
+# Set URL_PARSE_HOST and URL_PARSE_PORT in the current shell. Brackets distinguish
+# an IPv6 literal from a port separator.
 parse_url_endpoint() {
     local url="$1"
     local endpoint default_port
@@ -109,34 +134,24 @@ parse_url_endpoint() {
     fi
 }
 
-# Builds curl --resolve options for DNS_SERVERS override with minimal process overhead.
+# Fill the named Bash array with zero or two curl arguments. All addresses for
+# one endpoint must share a single --resolve entry or curl replaces earlier ones.
 build_resolve_options_for_url() {
-    local url="$1"
-    local result_var="$2"
-    local addresses=""
-    local -a options=()
+    local url="$1" resolved_ips addresses="" ip
+    local -n curl_args="$2"
     local -a ips=()
-    local ip
-    local resolve_ip
-    local resolved_ips
-
-    [[ -n "${DNS_SERVERS:-}" ]] || {
-        printf -v "${result_var}" '%s' ""
-        return 0
-    }
-
+    curl_args=()
+    [[ -n ${DNS_SERVERS:-} ]] || return 0
     parse_url_endpoint "${url}"
     _resolve_hostname "${URL_PARSE_HOST}" resolved_ips
-    read -ra ips <<<"${resolved_ips}"
+    IFS=' ' read -r -a ips <<<"${resolved_ips}"
     for ip in "${ips[@]}"; do
-        resolve_ip="${ip}"
-        [[ "${resolve_ip}" == *:* ]] && resolve_ip="[${resolve_ip}]"
-        addresses+="${addresses:+,}${resolve_ip}"
+        [[ ${ip} != *:* ]] || ip="[${ip}]"
+        addresses+="${addresses:+,}${ip}"
     done
-    # Repeated host:port entries replace each other in curl; one entry retains fallback.
-    [[ -z "${addresses}" ]] || options=("--resolve" "${URL_PARSE_HOST}:${URL_PARSE_PORT}:${addresses}")
-
-    printf -v "${result_var}" '%s' "${options[*]-}"
+    # The caller consumes this array through the nameref above.
+    # shellcheck disable=SC2034
+    [[ -z ${addresses} ]] || curl_args=(--resolve "${URL_PARSE_HOST}:${URL_PARSE_PORT}:${addresses}")
 }
 
 # Cheap HTML/XML detector without spawning head/grep for every file.

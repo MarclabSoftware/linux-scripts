@@ -56,6 +56,22 @@ GEOIP_ENV_FILE="${geoip_env}" \
     "${REPO_ROOT}/src/scripts/geo_ip_downloader.sh" -C |
     grep -Fx 'geo_ip_downloader configuration is valid' >/dev/null
 
+# Long and short validation options can follow the policy they validate.
+for script in ip_blocker geo_ip_downloader; do
+    IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent \
+        "${REPO_ROOT}/src/scripts/${script}.sh" -c ripe:IT --check-config |
+        grep -Fx "${script} configuration is valid" >/dev/null
+done
+
+# Diagnostics stay on stderr so callers can distinguish success from bad input.
+if GEOIP_ENV_FILE=/nonexistent GEOIP_COUNTRIES='' \
+    "${REPO_ROOT}/src/scripts/geo_ip_downloader.sh" -C >"${TEST_TMP}/stdout" 2>"${TEST_TMP}/stderr"; then
+    printf 'geo_ip_downloader accepted an empty country list\n' >&2
+    exit 1
+fi
+[[ ! -s ${TEST_TMP}/stdout ]]
+grep -F 'Country/Provider syntax' "${TEST_TMP}/stderr" >/dev/null
+
 # Reject an impossible provider/family combination before any network I/O.
 if GEOIP_ENV_FILE="${geoip_env}" \
     "${REPO_ROOT}/src/scripts/geo_ip_downloader.sh" -C -6 true 2>/dev/null; then

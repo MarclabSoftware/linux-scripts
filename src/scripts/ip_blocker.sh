@@ -14,40 +14,42 @@
 # Run --help for options or --check-config for a non-mutating configuration check.
 set -Eeuo pipefail
 
-###################
-# Global Constants
-###################
+print_usage() {
+    cat <<'HELP'
+Usage: ip_blocker.sh [-c COUNTRIES] [-p PROVIDER] [-b] [-G] [-s PORT] [-i INTERFACES] [-C]
+Refresh the GeoIP admission policy and SSH rate limits in the owned nftables table.
+The default action updates live rules and requires root.
 
-# Get the script's absolute directory
+  -c LIST            Countries, e.g. IT,DE or 'ripe:IT,FR;ipdeny:DE'.
+                     Set IP_BLOCKER_COUNTRIES in ip_blocker.env for unattended runs.
+  -p PROVIDER        Default for unqualified countries: ipdeny, ripe or nirsoft.
+  -b                 Subtract remote blocklists from country networks.
+  -G                 Filter IPv6 as well as IPv4. Nirsoft provides only IPv4.
+  -s PORT            SSH port to rate-limit (default 22).
+  -i INTERFACES      Flowtable devices, e.g. 'eth0 wg0 br-*'. Also configure
+                     IP_BLOCKER_FLOWTABLE_TRUSTED_INTERFACES for offload.
+  -C, --check-config Check configuration without downloading or applying rules.
+  -h, --help         Print help and exit.
+
+Example: ip_blocker.sh --check-config -c 'ripe:IT;ipdeny:DE' -G
+Use IP_BLOCKER_ENV_FILE to select another sidecar. IP_BLOCKER_FILTER_PROFILE
+selects private (default), public or state. Install geo_ip_downloader.sh,
+firewall_common.sh and firewall_cache.py beside this script.
+HELP
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == -h || ${1:-} == --help) ]]; then
+    print_usage
+    exit 0
+fi
+
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)
 declare -r SCRIPT_DIR
 # shellcheck source=src/scripts/firewall_common.sh
 source "${SCRIPT_DIR}/firewall_common.sh"
 
 # Load host-specific policy before defining immutable runtime settings.
-load_environment() {
-    local env_file="${IP_BLOCKER_ENV_FILE:-${SCRIPT_DIR}/ip_blocker.env}"
-    local env_mode
-
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] || {
-        printf 'ip_blocker: environment file is not readable: %s\n' "${env_file}" >&2
-        exit 1
-    }
-    env_mode="$(stat -c '%a' "${env_file}")"
-    (((8#${env_mode} & 8#022) == 0)) || {
-        printf 'ip_blocker: environment file must not be group/world writable: %s\n' "${env_file}" >&2
-        exit 1
-    }
-
-    set -a
-    # The environment file is trusted administrator-controlled shell syntax.
-    # shellcheck disable=SC1090
-    source "${env_file}"
-    set +a
-}
-
-load_environment
+firewall_load_environment "${IP_BLOCKER_ENV_FILE:-${SCRIPT_DIR}/ip_blocker.env}"
 
 # Default policy. CLI arguments override these values.
 declare -r DEFAULT_COUNTRIES="${IP_BLOCKER_COUNTRIES:-}"
@@ -127,7 +129,6 @@ declare TEMP_DIR=""
 declare IP_RANGE_FILE_V4=""
 declare IP_RANGE_FILE_V6=""
 
-declare CLEANUP_REGISTERED=false
 declare -ra REQUIRED_COMMANDS=(nft curl iprange awk stat cksum wc sha256sum python3)
 declare URL_PARSE_HOST=""
 declare URL_PARSE_PORT=""
@@ -144,23 +145,9 @@ wait_for_job_slot_limit() {
     done
 }
 
-# Setup signal traps for robust execution and cleanup
-setup_signal_handlers() {
-    # Handle SIGINT (Ctrl+C)
-    trap 'log "INFO" "Received SIGINT"; exit 130' INT
-    # Handle SIGTERM (kill)
-    trap 'log "INFO" "Received SIGTERM"; exit 143' TERM
-    # Handle ERR (any command failure)
-    trap 'handle_error $LINENO' ERR
-    # Handle EXIT (any script exit)
-    trap 'cleanup' EXIT
-    # Flag to prevent double cleanup
-    CLEANUP_REGISTERED=true
-}
-
 # Cleanup secure temporary directory on script exit
 cleanup() {
-    if [[ "${CLEANUP_REGISTERED}" == true && -n "${TEMP_DIR}" && -d "${TEMP_DIR}" ]]; then
+    if [[ -n "${TEMP_DIR}" && -d "${TEMP_DIR}" ]]; then
         rm -rf -- "${TEMP_DIR}"
     fi
     # The kernel releases descriptor 9 on exit, including after SIGKILL.
@@ -201,40 +188,17 @@ setup_temp_dir_and_traps() {
 # Argument Parsing
 ###################
 
-# Display usage information. Accepts an optional exit code (default: 1).
-# Pass 0 when invoked via -h; pass 1 (default) for invalid-option paths.
-print_usage() {
-    local exit_code="${1:-1}"
-    cat <<EOF
-
-Usage: $0 [-c countries] [-p provider] [-b] [-G] [-s sshPort] [-i interfaces] [-C] [-h]
-
-Options:
-    -c countries   Specify allowed countries
-                   Simple: "IT,DE,FR" (uses provider from -p).
-                   Advanced: "ripe:IT,FR;ipdeny:CN;nirsoft:KR,IT" (ignores -p).
-    -p provider    Geo-IP provider: 'ipdeny', 'ripe', 'nirsoft' (default: ${DEFAULT_PROVIDER})
-    -b             Enable block lists (Applies to IPv4; IPv6 if -G also set)
-    -G             Enable Geo-blocking for IPv6 (default: false; needed for v6 blocks)
-    -s sshPort     Specify SSH port (default: 22)
-    -i interfaces  Interfaces for Flowtable offload (e.g. "eth0 wg0 br-*")
-    -C             Validate configuration without changing the firewall
-    -h, --help     Display this help message
-EOF
-    exit "${exit_code}"
-}
-
 # Parse command line arguments using getopts
 parse_arguments() {
-    [[ "${1:-}" != --help ]] || print_usage 0
-    [[ "${1:-}" != --check-config ]] || set -- -C "${@:2}"
     if [[ $# -eq 0 ]]; then
         log "INFO" "No CLI arguments provided; using environment configuration."
     fi
     local opt OPTARG OPTIND=1
     # Silent mode (optstring starts with ':'): unknown opts land in '?' case,
     # missing args land in ':' case — OPTERR is ignored.
-    while getopts ":c:p:bs:i:hGC" opt; do
+    while getopts ":c:p:bs:i:hGC-:" opt; do
+        # getopts returns long options as "-" with the name in OPTARG.
+        [[ ${opt} != - ]] || opt="--${OPTARG}"
         case ${opt} in
             c) ALLOWED_COUNTRIES="${OPTARG}" ;;
             p) GEO_IP_PROVIDER="${OPTARG}" ;;
@@ -242,19 +206,25 @@ parse_arguments() {
             G) GEOBLOCK_IPV6=true ;;
             s) SSH_PORT="${OPTARG}" ;;
             i) FLOWTABLE_INTERFACES="${OPTARG}" ;;
-            C) CHECK_CONFIG=true ;;
-            h) print_usage 0 ;;
+            C | --check-config) CHECK_CONFIG=true ;;
+            h | --help)
+                print_usage
+                exit 0
+                ;;
             \?)
                 log "ERROR" "Invalid option: -${OPTARG}"
-                print_usage
+                print_usage >&2
+                exit 1
                 ;;
             :)
                 log "ERROR" "The option -${OPTARG} requires an argument"
-                print_usage
+                print_usage >&2
+                exit 1
                 ;;
             *)
-                log "ERROR" "Unexpected option parser state"
-                print_usage
+                log "ERROR" "Invalid option: ${opt}"
+                print_usage >&2
+                exit 1
                 ;;
         esac
     done
@@ -485,11 +455,7 @@ download_blocklists() {
 
     # Select a candidate index; publish it only with its complete raw generation.
     local -a index_resolve_opts=()
-    local index_resolve_opts_str=""
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        build_resolve_options_for_url "${BLOCK_LIST_URL}" index_resolve_opts_str
-        [[ -n "${index_resolve_opts_str}" ]] && read -ra index_resolve_opts <<<"${index_resolve_opts_str}"
-    fi
+    build_resolve_options_for_url "${BLOCK_LIST_URL}" index_resolve_opts
 
     local workspace
     workspace=$(mktemp -d -- "${TEMP_DIR}/block-refresh.XXXXXXXX") || return
@@ -610,11 +576,7 @@ prepare_blocklist_source() {
     local url="$1" key="$2" raw="$3/$2" v4="$4/$2.v4" v6="$5/$2.v6" status="$6"
     local parser_version="$7"
     local -a opts=()
-    local feed_resolve_options=""
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
-        build_resolve_options_for_url "${url}" feed_resolve_options
-        [[ -z "${feed_resolve_options}" ]] || read -ra opts <<<"${feed_resolve_options}"
-    fi
+    build_resolve_options_for_url "${url}" opts
     # shellcheck disable=SC2310
     if curl -fsSL "${opts[@]}" -o "${raw}" --connect-timeout 15 --max-time 90 "${url}" &&
         prepare_blocklist_derivatives "${raw}" "${v4}" "${v6}" "${parser_version}"; then
@@ -907,11 +869,7 @@ download_manual_allow_sources() {
         had_any_valid_output=false
 
         local -a resolve_opts=()
-        local resolve_opts_str=""
-        if [[ -n "${DNS_SERVERS:-}" ]]; then
-            build_resolve_options_for_url "${url}" resolve_opts_str
-            [[ -n "${resolve_opts_str}" ]] && read -ra resolve_opts <<<"${resolve_opts_str}"
-        fi
+        build_resolve_options_for_url "${url}" resolve_opts
 
         if curl -fsSL "${resolve_opts[@]}" -o "${temp_file}" --connect-timeout 15 --max-time 90 "${url}" 2>/dev/null; then
             # shellcheck disable=SC2310
