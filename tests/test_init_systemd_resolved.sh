@@ -4,24 +4,13 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-
-TEST_TMP="$(mktemp -d)"
-readonly TEST_TMP
-trap 'rm -rf -- "${TEST_TMP}"' EXIT
+# shellcheck source=tests/init_fixture.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 # shellcheck source=src/init/scripts/utils.sh
 . "${REPO_ROOT}/src/init/scripts/utils.sh"
 # shellcheck source=src/init/scripts/systemd_resolved.sh
 . "${REPO_ROOT}/src/init/scripts/systemd_resolved.sh"
-
-expect_failure() {
-    if "$@" >/dev/null 2>&1; then
-        printf 'command unexpectedly succeeded: %s\n' "$*" >&2
-        exit 1
-    fi
-}
 
 CONFIG_RESOLVED_DNS=""
 CONFIG_RESOLVED_FALLBACK_DNS=""

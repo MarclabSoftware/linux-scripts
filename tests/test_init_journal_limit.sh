@@ -6,11 +6,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-TEST_TMP="$(mktemp -d)"
-readonly TEST_TMP
-trap 'rm -rf -- "${TEST_TMP}"' EXIT
+# shellcheck source=init_fixture.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 # shellcheck source=../src/init/scripts/journal_limit.sh
 . "${REPO_ROOT}/src/init/scripts/journal_limit.sh"

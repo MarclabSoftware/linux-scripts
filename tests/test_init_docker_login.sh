@@ -4,12 +4,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-
-TEST_TMP="$(mktemp -d)"
-readonly TEST_TMP
-trap 'rm -rf -- "${TEST_TMP}"' EXIT
+# shellcheck source=tests/init_fixture.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 fake_bin="${TEST_TMP}/bin"
 sudo_log="${TEST_TMP}/sudo.log"
@@ -35,13 +31,6 @@ CONFIG_USER="deploy-user"
 . "${REPO_ROOT}/src/init/scripts/utils.sh"
 # shellcheck source=src/init/scripts/docker_login.sh
 . "${REPO_ROOT}/src/init/scripts/docker_login.sh"
-
-expect_failure() {
-    if "$@" >/dev/null 2>&1; then
-        printf 'command unexpectedly succeeded: %s\n' "$*" >&2
-        exit 1
-    fi
-}
 
 CONFIG_DOCKER_REGISTRY=""
 CONFIG_DOCKER_USERNAME=""

@@ -6,29 +6,13 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-TEST_TMP="$(mktemp -d)"
-readonly TEST_TMP
-trap 'rm -rf -- "${TEST_TMP}"' EXIT
+# shellcheck source=init_fixture.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 # shellcheck source=../src/init/scripts/utils.sh
 . "${REPO_ROOT}/src/init/scripts/utils.sh"
 # shellcheck source=../src/init/scripts/fstrim.sh
 . "${REPO_ROOT}/src/init/scripts/fstrim.sh"
-
-expect_failure() {
-    local status
-
-    set +e
-    "$@" >/dev/null 2>&1
-    status=$?
-    set -e
-    ((status != 0)) || {
-        printf 'command unexpectedly succeeded: %s\n' "$*" >&2
-        exit 1
-    }
-}
 
 unset CONFIG_FSTRIM_USB_UNMAP_IDS
 expect_failure validateFstrimConfiguration

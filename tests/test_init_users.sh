@@ -7,11 +7,8 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-TEST_TMP="$(mktemp -d)"
-readonly TEST_TMP
-trap 'rm -rf -- "${TEST_TMP}"' EXIT
+# shellcheck source=init_fixture.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 # shellcheck source=../src/init/scripts/utils.sh
 . "${REPO_ROOT}/src/init/scripts/utils.sh"
@@ -19,13 +16,6 @@ trap 'rm -rf -- "${TEST_TMP}"' EXIT
 . "${REPO_ROOT}/src/init/scripts/user_groups.sh"
 # shellcheck source=../src/init/scripts/user_passwordless_sudo.sh
 . "${REPO_ROOT}/src/init/scripts/user_passwordless_sudo.sh"
-
-expect_failure() {
-    if "$@" >/dev/null 2>&1; then
-        printf 'command unexpectedly succeeded: %s\n' "$*" >&2
-        exit 1
-    fi
-}
 
 declare -a parsed_groups=()
 parseUserGroupList " wheel, docker,wheel, uucp " parsed_groups

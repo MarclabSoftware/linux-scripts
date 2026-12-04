@@ -4,22 +4,11 @@
 
 set -euo pipefail
 
-REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-readonly REPO_ROOT
-
-TEST_TMP="$(mktemp -d)"
-readonly TEST_TMP
-trap 'rm -rf -- "${TEST_TMP}"' EXIT
+# shellcheck source=tests/init_fixture.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 # shellcheck source=src/init/scripts/nano_syntax_highlighting.sh
 . "${REPO_ROOT}/src/init/scripts/nano_syntax_highlighting.sh"
-
-expect_failure() {
-    if "$@" >/dev/null 2>&1; then
-        printf 'command unexpectedly succeeded: %s\n' "$*" >&2
-        exit 1
-    fi
-}
 
 owner="$(id -un)"
 group="$(id -gn)"
