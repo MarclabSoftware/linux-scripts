@@ -52,8 +52,8 @@ Docker access grants substantial control over the host even without UID 0.
 | `vaultwarden_restore.sh` | sha256sum, sqlite3, flock; Docker Compose for apply | Snapshot/data access; `vaultwarden_recovery.env`; Docker only for live restore |
 | `update_zbdonglee.sh` | curl, Python 3/uv, universal-silabs-flasher; Docker Compose if configured | Serial-device access; `.env`; explicitly confirmed reset when requested |
 | `argonone_install.sh`, `pigpiod_install.sh` | Script-specific package/build tools | Supported Raspberry Pi hardware; interactive installation/elevation |
-| `media/convert_to_mp4.sh`, `standardize_mp4.sh`, `fix_corrupt_images.sh` | FFmpeg, ffprobe | Normal user with media write access; `media_common.sh` and optional `media_tools.env` |
-| `media/archive_source_files.sh` | findutils, realpath | Source/archive write access; same media library/configuration |
+| `media/convert_to_mp4.sh`, `standardize_mp4.sh`, `fix_corrupt_images.sh` | FFmpeg, ffprobe, Python 3 | Normal user with media write access; `media_common.sh` and optional `media_tools.env` |
+| `media/archive_source_files.sh` | findutils, realpath, FFmpeg, ffprobe, Python 3 | Source/archive write access; same media library/configuration |
 | `media/install_static_ffmpeg.sh` | curl, tar, xz, checksum tools | Download/build directory access and install privilege; optional `.env`; x86_64/aarch64 |
 | `unbound_update_root_hints.sh` | curl, unbound-checkconf, unbound-control | Root under the supplied service; installed at the libexec path in the systemd guide |
 
@@ -229,22 +229,57 @@ including after reboot.
 
 ## Media behavior
 
-The media commands retain all mapped streams, metadata and chapters. Unsupported
-video is converted to H.264; the converter changes incompatible audio to AAC and
-text subtitles to `mov_text`. Standardizing an existing MP4 copies its audio and
-subtitles. If a stream cannot be represented in MP4, the command fails and keeps
-the original. Stream counts are checked before publication; that check is not a
-proof of perceptual fidelity or complete decodability.
+The media commands retain mapped streams, metadata and chapters. Legacy video
+is converted to H.264 at CRF 14; H.264, HEVC and AV1 are copied to avoid another
+lossy generation. Incompatible audio, including PCM and AC3 inside existing MP4,
+is converted to AAC; AAC/MP3 are copied. Text subtitles become `mov_text`.
+Unsupported MP4 streams fail closed. A modern codec does not guarantee playback
+on every client; retain masters and test the actual target devices.
 
-Output is staged beside its destination, given the original timestamp/mode and
-published only after validation. Existing conversion destinations are skipped.
-Image repair can keep `.CORRUPT` originals or mark unrepaired input `.BROKEN`;
-review `MEDIA_KEEP_CORRUPT_ORIGINAL` and `MEDIA_MARK_UNREPAIRABLE` first.
+Keep `media_common.sh` and `media_validate.py` beside the entry points. The
+validator requires Python 3 and FFmpeg/ffprobe. Before publication it checks
+stream/channel counts, decoded video-frame counts (including explicitly doubled
+bob deinterlacing), available stream/container durations and start offsets, then
+strictly decodes every output video/audio stream. Decode errors in sources also
+block automatic publication or archival. Timing tolerances allow 120 ms for
+codec priming/container rounding. Unknown durations are not invented, and raw
+MPEG bitrate duration estimates are excluded from the container comparison.
+These checks do not prove perceptual fidelity, identical scenes or preservation
+of every packet timestamp; ambiguous/damaged sources need separate review.
 
-`archive_source_files.sh --dry-run` writes its preview to the terminal and creates
-no archive or log directory. The archive must be outside the scan tree. A
-same-name MP4 is only an archive eligibility check; review the conversion output
-before relying on that correspondence. Media `--check-config` creates no log.
+An `.avi` must probe as AVI: raw-MJPEG fallback can invent the wrong frame rate.
+No header is repaired automatically. Conversion preserves variable frame timing
+and skips existing sibling MP4s regardless of extension case. M4V, ASF, WebM,
+TS, MXF, MOD, TOD and OGV are included in the default source extensions.
+
+Output is staged beside its destination, receives the original timestamp,
+owner/group and mode, and is published only after validation. Inputs changed
+during processing are rejected. Standardization keeps its previous file as
+`FILE.mp4.ORIGINAL`, without overwriting an existing previous version. An
+identical candidate is skipped; a different candidate with an existing previous
+version needs deliberate operator handling. Small files are probed normally;
+size alone does not establish corruption.
+
+Unrepairable video/image inputs keep their original names by default.
+`MEDIA_MARK_UNREPAIRABLE=1` explicitly enables `.BROKEN` quarantine. Image repair
+keeps `.CORRUPT` originals by default; its FFmpeg metadata mapping is not a
+certificate that every EXIF field or animation survived. Inspect repaired images
+before using them as the only viewing copy.
+
+`archive_source_files.sh --dry-run` writes only a filename-based eligibility
+preview; it creates no archive, log or temporary listing and does not decode
+media. A real run validates the matching MP4, stages and byte-compares an archive
+copy, publishes without clobbering, then removes the unchanged source. The
+archive must be outside the scan tree. A matching name, count and duration do
+not prove scene identity; review correspondence before moving masters out of a
+viewing library. Moving external Immich assets can affect their application
+metadata. Media `--check-config` creates no log.
+
+These are manual single-job maintenance tools. Do not run overlapping jobs or
+allow another program to edit the same files during publication. Source-change
+checks reduce this risk but are not a filesystem-wide transaction or an
+exclusive lock against Samba/other applications. Full validation reads both
+files and adds I/O; prefer selective batches to repeated whole-library runs.
 
 ## Ambiguous ECH publication
 

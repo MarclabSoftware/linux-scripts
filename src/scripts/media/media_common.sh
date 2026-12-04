@@ -65,6 +65,21 @@ media_make_temp_dir() {
     mktemp -d -- "${MEDIA_TEMP_ROOT%/}/${prefix}.XXXXXX"
 }
 
+# Locate a sibling MP4 without treating extension case as a new conversion.
+media_existing_mp4() {
+    local candidate found=""
+    for candidate in "${1%.*}".[mM][pP]4; do
+        [[ -e "${candidate}" || -L "${candidate}" ]] || continue
+        if [[ -n "${found}" ]]; then
+            media_log ERROR "Multiple matching MP4 files; manual inspection required: $1"
+            return 2
+        fi
+        found="${candidate}"
+    done
+    [[ -n "${found}" ]] || return 1
+    printf '%s\n' "${found}"
+}
+
 # Probes preserve one result per stream. Selectors default to the first video.
 codec_name() {
     ffprobe -v error -select_streams "${2:-v:0}" \
@@ -107,9 +122,22 @@ detect_filter() {
 # of disappearing silently; text subtitles are converted to MP4 timed text.
 # The caller validates VIDEO_CRF, VIDEO_PRESET and AUDIO_BITRATE.
 media_mp4_options() {
-    local input_file="$1" mode="$3" codecs codec filter_chain index
+    local input_file="$1" codecs codec filter_chain index
+    local input_format
     local -n output_options="$2"
 
+    # A damaged AVI header can be probed as raw MJPEG at an invented 25 fps.
+    # Require the real container instead of publishing a plausible wrong-speed MP4.
+    if [[ "${input_file,,}" == *.avi ]]; then
+        input_format="$(ffprobe -v error -show_entries format=format_name \
+            -of default=noprint_wrappers=1:nokey=1 "${input_file}")" || return
+        if [[ "${input_format}" != avi ]]; then
+            media_log ERROR "AVI container not recognized; manual inspection required: ${input_file}"
+            return 1
+        fi
+    fi
+
+    MEDIA_DOUBLE_RATE_STREAMS=()
     output_options=(-map 0 -c copy -map_metadata 0 -map_chapters 0 -movflags +faststart+use_metadata_tags)
     codecs="$(codec_name "${input_file}" v)" || return
     [[ -n "${codecs}" ]] || return 1
@@ -122,20 +150,20 @@ media_mp4_options() {
                 # shellcheck disable=SC2154
                 output_options+=(-c:v:"${index}" libx264 -crf:v:"${index}" "${VIDEO_CRF}"
                     -preset:v:"${index}" "${VIDEO_PRESET}" -tune:v:"${index}" film
-                    -filter:v:"${index}" "${filter_chain}")
+                    -filter:v:"${index}" "${filter_chain}" -fps_mode:v:"${index}" passthrough)
+                [[ "${filter_chain}" != bwdif=* ]] || MEDIA_DOUBLE_RATE_STREAMS+=(--double-video "${index}")
                 ;;
         esac
         ((index += 1))
     done <<<"${codecs}"
 
-    # Existing MP4 audio/subtitles already have a valid container encoding.
-    [[ "${mode}" != standardize ]] || return 0
+    # MP4 can contain PCM or AC3 that browsers cannot play reliably.
     codecs="$(codec_name "${input_file}" a)" || return
     index=0
     while IFS= read -r codec; do
         # shellcheck disable=SC2154
         case "${codec}" in
-            '' | aac | mp3 | ac3) ;;
+            '' | aac | mp3) ;;
             *) output_options+=(-c:a:"${index}" aac -b:a:"${index}" "${AUDIO_BITRATE}") ;;
         esac
         ((index += 1))
@@ -153,25 +181,9 @@ media_mp4_options() {
     done <<<"${codecs}"
 }
 
-# Keep at least the original number of streams of each type. MP4 muxing may
-# add a chapter-data stream, so extra output metadata streams are acceptable.
+# Full counts/timelines supplement stream preservation and strict output decoding.
 media_validate_streams() {
-    local input_types output_types stream_type
-    local -A remaining=()
-    input_types="$(ffprobe -v error -show_entries stream=codec_type \
-        -of default=noprint_wrappers=1:nokey=1 "$1")" || return
-    output_types="$(ffprobe -v error -show_entries stream=codec_type \
-        -of default=noprint_wrappers=1:nokey=1 "$2")" || return
-    [[ -n "${input_types}" && -n "${output_types}" ]] || return 1
-    while IFS= read -r stream_type; do
-        remaining["${stream_type}"]=$((${remaining["${stream_type}"]:-0} + 1))
-    done <<<"${input_types}"
-    while IFS= read -r stream_type; do
-        remaining["${stream_type}"]=$((${remaining["${stream_type}"]:-0} - 1))
-    done <<<"${output_types}"
-    for stream_type in "${!remaining[@]}"; do
-        ((remaining["${stream_type}"] <= 0)) || return 1
-    done
+    python3 "${MEDIA_SCRIPT_DIR}/media_validate.py" "$@"
 }
 
 media_discard_output() {
@@ -186,15 +198,33 @@ media_prepare_output() {
     media_discard_output || return
     MEDIA_OUTPUT_DIR="$(mktemp -d -- "${1%/*}/.media-output.XXXXXX")" || return
     MEDIA_OUTPUT_FILE="${MEDIA_OUTPUT_DIR}/output.$2"
+    MEDIA_SOURCE_FILE="${3:-$1}"
+    [[ -f "${MEDIA_SOURCE_FILE}" && ! -L "${MEDIA_SOURCE_FILE}" ]] || return 1
+    MEDIA_SOURCE_STAT="$(stat -c '%d:%i:%s:%y:%z' -- "${MEDIA_SOURCE_FILE}")" || return
+}
+
+media_source_unchanged() {
+    local current
+    [[ "$1" == "${MEDIA_SOURCE_FILE}" && -f "$1" && ! -L "$1" ]] || return 1
+    current="$(stat -c '%d:%i:%s:%y:%z' -- "$1")" || return
+    [[ "${current}" == "${MEDIA_SOURCE_STAT}" ]]
 }
 
 media_publish_output() {
     local original="$1" destination="$2" backup="${3:-}"
 
+    media_source_unchanged "${original}" || {
+        media_log ERROR "Source changed during processing: ${original}"
+        return 1
+    }
     touch -r "${original}" "${MEDIA_OUTPUT_FILE}" || return
+    chown --reference="${original}" -- "${MEDIA_OUTPUT_FILE}" || return
     chmod --reference="${original}" -- "${MEDIA_OUTPUT_FILE}" || return
     if [[ -n "${backup}" ]]; then
-        cp -p -- "${original}" "${MEDIA_OUTPUT_DIR}/original" || return
+        [[ ! -e "${backup}" && ! -L "${backup}" ]] || return 1
+        cp --preserve=all -- "${original}" "${MEDIA_OUTPUT_DIR}/original" || return
+        cmp -s -- "${original}" "${MEDIA_OUTPUT_DIR}/original" || return 1
+        media_source_unchanged "${original}" || return 1
         mv -nT -- "${MEDIA_OUTPUT_DIR}/original" "${backup}" || return
         [[ ! -e "${MEDIA_OUTPUT_DIR}/original" ]] || return 1
     fi

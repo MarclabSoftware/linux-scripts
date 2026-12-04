@@ -17,7 +17,7 @@ source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
 KEEP_ORIGINAL="${MEDIA_KEEP_CORRUPT_ORIGINAL:-1}"
-MARK_UNREPAIRABLE="${MEDIA_MARK_UNREPAIRABLE:-1}"
+MARK_UNREPAIRABLE="${MEDIA_MARK_UNREPAIRABLE:-0}"
 TEMP_DIR=""
 TOTAL=0
 CORRUPT=0
@@ -126,7 +126,7 @@ esac
 (($# == 1)) || media_die "usage: fix_corrupt_images.sh DIRECTORY"
 validate_config
 [[ -d "$1" ]] || media_die "directory not found: $1"
-for command_name in ffmpeg find; do
+for command_name in ffmpeg find stat cmp; do
     media_require_command "${command_name}"
 done
 

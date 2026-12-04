@@ -16,7 +16,7 @@ readonly MEDIA_SCRIPT_DIR
 source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
-SOURCE_EXTENSIONS="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv}"
+SOURCE_EXTENSIONS="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv m4v asf webm ts mxf mod tod ogv}"
 VIDEO_CRF="${MEDIA_VIDEO_CRF:-14}"
 VIDEO_PRESET="${MEDIA_VIDEO_PRESET:-veryslow}"
 AUDIO_BITRATE="${MEDIA_AUDIO_BITRATE:-320k}"
@@ -44,21 +44,25 @@ validate_config() {
 process_video() {
     local input_file="$1"
     local output_file="${input_file%.*}.mp4"
-    local temp_file
+    local temp_file existing_output status
     local -a ffmpeg_options
 
-    if [[ -e "${output_file}" || -L "${output_file}" ]]; then
-        media_log INFO "Skipping existing output: ${output_file}"
+    # shellcheck disable=SC2310
+    if existing_output="$(media_existing_mp4 "${input_file}")"; then
+        media_log INFO "Skipping existing output: ${existing_output}"
         return 0
+    else
+        status=$?
+        ((status == 1)) || return 1
     fi
 
     # shellcheck disable=SC2310
-    if ! media_mp4_options "${input_file}" ffmpeg_options convert; then
+    if ! media_mp4_options "${input_file}" ffmpeg_options; then
         media_log ERROR "Cannot prepare video conversion: ${input_file}"
         return 1
     fi
     # shellcheck disable=SC2310
-    media_prepare_output "${output_file}" mp4 || return
+    media_prepare_output "${output_file}" mp4 "${input_file}" || return
     temp_file="${MEDIA_OUTPUT_FILE}"
     media_log INFO "Converting all streams: ${input_file}"
 
@@ -77,7 +81,7 @@ process_video() {
     fi
     # A failed output probe is an expected validation result.
     # shellcheck disable=SC2310
-    if ! media_validate_streams "${input_file}" "${temp_file}"; then
+    if ! media_validate_streams "${input_file}" "${temp_file}" "${MEDIA_DOUBLE_RATE_STREAMS[@]}"; then
         media_log ERROR "Converted output failed validation: ${input_file}"
         rm -f -- "${temp_file}"
         return 1
@@ -108,7 +112,7 @@ esac
 (($# == 1)) || media_die "usage: convert_to_mp4.sh DIRECTORY"
 validate_config
 [[ -d "$1" ]] || media_die "directory not found: $1"
-for command_name in ffmpeg ffprobe find sed; do
+for command_name in ffmpeg ffprobe python3 find sed stat cmp; do
     media_require_command "${command_name}"
 done
 

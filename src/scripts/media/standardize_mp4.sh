@@ -3,9 +3,8 @@
 # MP4 Standardizer
 #
 # Recursively validates MP4 files, remuxes modern codecs with fast-start
-# metadata, and transcodes legacy video to H.264 while copying audio/subtitles.
-# Invalid files are renamed
-# to .BROKEN without overwriting an existing diagnostic copy.
+# metadata, and transcodes legacy video/audio while preserving previous files.
+# Invalid inputs keep their names unless quarantine is explicitly enabled.
 
 set -Eeuo pipefail
 IFS=$'\n\t'
@@ -22,7 +21,7 @@ VIDEO_PRESET="${MEDIA_VIDEO_PRESET:-veryslow}"
 AUDIO_BITRATE="${MEDIA_AUDIO_BITRATE:-320k}"
 IDET_FRAMES="${MEDIA_IDET_FRAMES:-200}"
 MIN_VIDEO_BYTES="${MEDIA_MIN_VIDEO_BYTES:-10000}"
-MARK_BROKEN="${MEDIA_MARK_UNREPAIRABLE:-1}"
+MARK_BROKEN="${MEDIA_MARK_UNREPAIRABLE:-0}"
 TEMP_DIR=""
 FAILURES=0
 
@@ -71,9 +70,7 @@ process_mp4() {
         return 1
     }
     if ((input_size < MIN_VIDEO_BYTES)); then
-        media_log ERROR "MP4 is smaller than ${MIN_VIDEO_BYTES} bytes: ${input_file}"
-        mark_broken "${input_file}"
-        return 1
+        media_log WARN "Small MP4; checking actual media rather than assuming corruption: ${input_file}"
     fi
 
     # Missing streams are expected probe outcomes and handled below.
@@ -86,7 +83,7 @@ process_mp4() {
     fi
 
     # shellcheck disable=SC2310
-    media_mp4_options "${input_file}" ffmpeg_options standardize || return
+    media_mp4_options "${input_file}" ffmpeg_options || return
     media_log INFO "Standardizing all MP4 streams: ${input_file}"
 
     # shellcheck disable=SC2310
@@ -105,14 +102,18 @@ process_mp4() {
     fi
     # A failed output probe is an expected validation result.
     # shellcheck disable=SC2310
-    if ! media_validate_streams "${input_file}" "${temp_file}"; then
+    if ! media_validate_streams "${input_file}" "${temp_file}" "${MEDIA_DOUBLE_RATE_STREAMS[@]}"; then
         media_log ERROR "Standardized output failed validation: ${input_file}"
         rm -f -- "${temp_file}"
         return 1
     fi
 
+    if cmp -s -- "${input_file}" "${temp_file}"; then
+        media_log INFO "Already standardized: ${input_file}"
+        return 0
+    fi
     # shellcheck disable=SC2310
-    media_publish_output "${input_file}" "${input_file}" || {
+    media_publish_output "${input_file}" "${input_file}" "${input_file}.ORIGINAL" || {
         media_log ERROR "Cannot publish standardized output: ${input_file}"
         return 1
     }
@@ -136,7 +137,7 @@ esac
 (($# == 1)) || media_die "usage: standardize_mp4.sh DIRECTORY"
 validate_config
 [[ -d "$1" ]] || media_die "directory not found: $1"
-for command_name in ffmpeg ffprobe find sed stat; do
+for command_name in ffmpeg ffprobe python3 find sed stat cmp; do
     media_require_command "${command_name}"
 done
 

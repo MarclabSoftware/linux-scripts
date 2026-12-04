@@ -16,8 +16,9 @@ readonly MEDIA_SCRIPT_DIR
 source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
-SOURCE_EXTENSIONS="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv}"
+SOURCE_EXTENSIONS="${MEDIA_SOURCE_EXTENSIONS:-avi wmv mmv mpg mpeg vob flv 3gp mts m2ts dv mov mkv m4v asf webm ts mxf mod tod ogv}"
 DRY_RUN=0
+trap cleanup EXIT
 
 usage() {
     printf '%s\n' \
@@ -29,13 +30,16 @@ archive_file() {
     local source_file="$1"
     local scan_root="$2"
     local archive_root="$3"
-    local mp4_file="${source_file%.*}.mp4"
+    local mp4_file
     local relative_path destination
 
-    if [[ ! -f "${mp4_file}" ]]; then
-        media_log WARN "Skipping source without matching MP4: ${source_file}"
+    # shellcheck disable=SC2310
+    if ! mp4_file="$(media_existing_mp4 "${source_file}")"; then
+        media_log WARN "Skipping source without one unambiguous MP4: ${source_file}"
         return 0
     fi
+    [[ -f "${mp4_file}" && ! -L "${mp4_file}" ]] ||
+        media_die "matching MP4 is not a regular file: ${mp4_file}"
 
     relative_path="${source_file#"${scan_root}"/}"
     destination="${archive_root}/${relative_path}"
@@ -49,10 +53,24 @@ archive_file() {
         return 0
     fi
 
+    # A matching filename alone does not establish a complete usable conversion.
+    # shellcheck disable=SC2310
+    media_validate_streams "${source_file}" "${mp4_file}" --infer-bob ||
+        media_die "matching MP4 failed validation; source left untouched: ${source_file}"
     mkdir -p -- "${destination%/*}" || media_die "could not create archive directory"
-    mv -nT -- "${source_file}" "${destination}" || media_die "could not archive source: ${source_file}"
-    [[ ! -e "${source_file}" ]] ||
-        media_die "could not move source without overwriting: ${source_file}"
+    # Stage, compare bytes, publish without clobbering, then remove the source.
+    # shellcheck disable=SC2310
+    media_prepare_output "${destination}" "${source_file##*.}" "${source_file}" ||
+        media_die "could not prepare archive: ${source_file}"
+    cp --preserve=all -- "${source_file}" "${MEDIA_OUTPUT_FILE}" || media_die "could not copy archive source"
+    cmp -s -- "${source_file}" "${MEDIA_OUTPUT_FILE}" || media_die "archive copy differs from source"
+    # shellcheck disable=SC2310
+    media_publish_output "${source_file}" "${destination}" || media_die "could not publish archive"
+    cmp -s -- "${source_file}" "${destination}" || media_die "published archive differs from source"
+    # shellcheck disable=SC2310
+    media_source_unchanged "${source_file}" || media_die "source changed before archival completed"
+    rm -- "${source_file}" || media_die "archive verified but source could not be removed"
+    media_discard_output
     media_log INFO "Archived: ${relative_path}"
 }
 
@@ -91,6 +109,12 @@ media_validate_boolean DRY_RUN "${DRY_RUN}"
 for command_name in find realpath; do
     media_require_command "${command_name}"
 done
+
+if [[ "${DRY_RUN}" != 1 ]]; then
+    for command_name in ffmpeg ffprobe python3 stat cmp cp chown chmod touch mktemp; do
+        media_require_command "${command_name}"
+    done
+fi
 
 scan_dir="$(realpath -e -- "$1")"
 [[ -d "${scan_dir}" ]] || media_die "scan path is not a directory: $1"

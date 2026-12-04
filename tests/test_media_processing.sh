@@ -47,6 +47,6 @@ if MEDIA_ENV_FILE=/nonexistent \
     exit 1
 fi
 [[ -s "${image_dir}/valid.png" ]]
-[[ -f "${image_dir}/corrupt.jpg.BROKEN" ]]
+[[ -f "${image_dir}/corrupt.jpg" && ! -e "${image_dir}/corrupt.jpg.BROKEN" ]]
 
 printf 'media processing integration test passed\n'

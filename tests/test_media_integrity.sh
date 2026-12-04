@@ -91,14 +91,18 @@ EOF
 chmod 0700 -- "${TEST_TMP}/bin/mv" "${TEST_TMP}/bin/touch"
 export MEDIA_TEST_FAILURE
 
+[[ -s "${TEST_TMP}/standardize/multiple.mp4.ORIGINAL" ]]
 for MEDIA_TEST_FAILURE in touch mv; do
-    before="$(sha256sum "${TEST_TMP}/standardize/multiple.mp4")"
+    failure_dir="${TEST_TMP}/failure-${MEDIA_TEST_FAILURE}"
+    mkdir -- "${failure_dir}"
+    cp -- "${TEST_TMP}/standardize/multiple.mp4.ORIGINAL" "${failure_dir}/multiple.mp4"
+    before="$(sha256sum "${failure_dir}/multiple.mp4")"
     if PATH="${TEST_TMP}/bin:${PATH}" "${MEDIA_DIR}/standardize_mp4.sh" \
-        "${TEST_TMP}/standardize" >"${TEST_TMP}/output" 2>&1; then
+        "${failure_dir}" >"${TEST_TMP}/output" 2>&1; then
         printf 'standardizer accepted failed %s\n' "${MEDIA_TEST_FAILURE}" >&2
         exit 1
     fi
-    after="$(sha256sum "${TEST_TMP}/standardize/multiple.mp4")"
+    after="$(sha256sum "${failure_dir}/multiple.mp4")"
     [[ "${after}" == "${before}" ]]
     if grep -Fq '[INFO] Updated ' "${TEST_TMP}/output"; then
         printf 'failed publication reported success\n' >&2
@@ -144,3 +148,45 @@ leftover="$(find "${TEST_TMP}" -type d -name '.media-output.*' -print -quit)"
 [[ -z "${leftover}" ]]
 
 printf 'Media integrity tests passed\n'
+
+# A four-byte prefix used to trigger raw-MJPEG fallback and a wrong 25 fps MP4.
+mkdir -- "${TEST_TMP}/bad-header" "${TEST_TMP}/valid-header"
+ffmpeg -nostdin -hide_banner -v error \
+    -f lavfi -i testsrc=size=32x32:rate=15:duration=1 \
+    -c:v mjpeg -threads 1 "${TEST_TMP}/valid-header/sample.avi"
+{
+    printf '\377\377\377\377'
+    cat "${TEST_TMP}/valid-header/sample.avi"
+} >"${TEST_TMP}/bad-header/sample.avi"
+before="$(sha256sum "${TEST_TMP}/bad-header/sample.avi")"
+if "${MEDIA_DIR}/convert_to_mp4.sh" "${TEST_TMP}/bad-header" >"${TEST_TMP}/bad-header.log" 2>&1; then
+    printf 'converter accepted an AVI probed as raw MJPEG\n' >&2
+    exit 1
+fi
+[[ ! -e "${TEST_TMP}/bad-header/sample.mp4" ]]
+after="$(sha256sum "${TEST_TMP}/bad-header/sample.avi")"
+[[ "${after}" == "${before}" ]]
+grep -qF 'AVI container not recognized' "${TEST_TMP}/bad-header.log"
+"${MEDIA_DIR}/convert_to_mp4.sh" "${TEST_TMP}/valid-header" >/dev/null 2>&1
+fps="$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 "${TEST_TMP}/valid-header/sample.mp4")"
+[[ "${fps}" == 15/1 ]]
+
+# Keep a valid MP4 index but replace its coded samples with corrupt bytes.
+cp -- "${TEST_TMP}/standardize/multiple.mp4" "${TEST_TMP}/corrupt-packets.mp4"
+ffprobe -v error -select_streams v:0 -show_packets -show_entries packet=pos,size \
+    -of csv=p=0 "${TEST_TMP}/corrupt-packets.mp4" >"${TEST_TMP}/packet-positions"
+while IFS=, read -r size pos; do
+    dd if=/dev/zero of="${TEST_TMP}/corrupt-packets.mp4" bs=1 \
+        seek="${pos}" count="${size}" conv=notrunc status=none
+done <"${TEST_TMP}/packet-positions"
+if (
+    # shellcheck source=src/scripts/media/media_common.sh
+    source "${MEDIA_DIR}/media_common.sh"
+    MEDIA_SCRIPT_DIR="${MEDIA_DIR}"
+    # shellcheck disable=SC2310
+    media_validate_streams "${TEST_TMP}/standardize/multiple.mp4" "${TEST_TMP}/corrupt-packets.mp4"
+) >"${TEST_TMP}/corrupt-validation.log" 2>&1; then
+    printf 'validator accepted indexed MP4 with corrupt video packets\n' >&2
+    exit 1
+fi
+printf 'Media damaged-container and packet validation tests passed\n'
