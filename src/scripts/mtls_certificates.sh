@@ -305,14 +305,6 @@ EOF
     print_result 'client identity' "${target}" "${target}/client.crt.pem"
 }
 
-for command_name in chmod mkdir mktemp mv openssl pwd rm stat; do
-    require_command "${command_name}"
-done
-case $(openssl version) in
-    'OpenSSL 3.'*) ;;
-    *) die 'OpenSSL 3.x is required' ;;
-esac
-
 case ${1:-} in
     -h | --help)
         usage
@@ -326,6 +318,14 @@ case ${1:-} in
 esac
 
 [[ $# -eq 1 ]] || die 'requires OUTPUT_DIR'
+for command_name in chmod mkdir mktemp mv openssl pwd rm stat; do
+    require_command "${command_name}"
+done
+case $(openssl version) in
+    'OpenSSL 3.'* | 'OpenSSL 4.'*) ;;
+    *) die 'OpenSSL 3.x or 4.x is required' ;;
+esac
+
 output_root=$(prepare_output_root "$1")
 [[ -e ${output_root}/ca ]] || init_ca "${output_root}"
 issue_client "${output_root}"

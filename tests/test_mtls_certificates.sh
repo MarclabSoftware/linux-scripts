@@ -11,6 +11,11 @@ TEST_TMP="$(mktemp -d)"
 readonly TEST_TMP
 trap 'rm -rf -- "${TEST_TMP}"' EXIT
 
+mkdir -p -- "${TEST_TMP}/bin"
+printf '#!/bin/sh\nexit 99\n' >"${TEST_TMP}/bin/openssl"
+chmod +x -- "${TEST_TMP}/bin/openssl"
+PATH="${TEST_TMP}/bin:${PATH}" "${SCRIPT}" --help >/dev/null
+
 ca_password_file=${TEST_TMP}/ca.password
 client_password_file=${TEST_TMP}/client.password
 short_client_password_file=${TEST_TMP}/short-client.password

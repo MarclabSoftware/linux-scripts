@@ -32,7 +32,7 @@ Docker access grants substantial control over the host even without UID 0.
 | Script or family | Main additional dependencies | Privilege / files needed |
 | --- | --- | --- |
 | `cert_monitor.sh` | OpenSSL, inotify-tools; systemd-notify under its unit | Certificate reader and PFX destination writer; `.env` is loaded by the unit |
-| `mtls_certificates.sh` | OpenSSL | Normal user; password files and private output directory; one shared client identity |
+| `mtls_certificates.sh` | OpenSSL 3.x or 4.x | Normal user; password files and private output directory; one shared client identity |
 | `npm_cleaner.sh` | findutils | Certificate tree reader for preview, writer for deletion; `.env` |
 | `npmplus_ech_cloudflare.sh` | POSIX shell, curl, jq, OpenSSL, flock | NPMplus ECH hook; API token in an owner-only `.env` |
 | `docker_network.sh` | Docker CLI/daemon | Docker access; `.env`; verifies explicitly requested driver, IPv6 and IPAM settings |
