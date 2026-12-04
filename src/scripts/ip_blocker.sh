@@ -111,6 +111,7 @@ declare -ra PRIVATE_NETS_V6=("fe80::/10" "fc00::/7")
 # These variables are set by parse_arguments()
 declare ALLOWED_COUNTRIES="${DEFAULT_COUNTRIES}"
 declare USE_BLOCKLIST="${IP_BLOCKER_USE_BLOCKLIST:-false}"
+declare -r FILTER_PROFILE="${IP_BLOCKER_FILTER_PROFILE:-private}"
 declare SSH_PORT="${IP_BLOCKER_SSH_PORT:-22}"
 declare GEOBLOCK_IPV6="${IP_BLOCKER_GEOBLOCK_IPV6:-false}"
 declare GEO_IP_PROVIDER="${DEFAULT_PROVIDER}"
@@ -127,7 +128,7 @@ declare IP_RANGE_FILE_V4=""
 declare IP_RANGE_FILE_V6=""
 
 declare CLEANUP_REGISTERED=false
-declare -ra REQUIRED_COMMANDS=(nft curl iprange awk paste stat cksum wc sha256sum python3)
+declare -ra REQUIRED_COMMANDS=(nft curl iprange awk stat cksum wc sha256sum python3)
 declare URL_PARSE_HOST=""
 declare URL_PARSE_PORT=""
 
@@ -260,6 +261,10 @@ parse_arguments() {
     shift "$((OPTIND - 1))"
     (($# == 0)) || die "unexpected positional arguments; see --help"
 
+    case "${FILTER_PROFILE}" in
+        public | private | state) ;;
+        *) die "IP_BLOCKER_FILTER_PROFILE must be public, private or state" ;;
+    esac
     case "${USE_BLOCKLIST}" in
         1 | true) USE_BLOCKLIST=true ;;
         0 | false) USE_BLOCKLIST=false ;;
@@ -1194,233 +1199,261 @@ validate_runtime_lists() {
 #
 ###############################################################################
 
+# Render exact intervals and their conservative high-16 index from the same input.
+# Private networks join only after all manual vetoes have been applied.
+write_set_updates() {
+    local family="$1" source="$2"
+    shift 2
+    python3 -I - "${NFT_TABLE_NAME}" "${family}" "${FILTER_PROFILE}" "${source}" "$@" <<'PY'
+from ipaddress import ip_address, ip_network
+from itertools import chain
+from pathlib import Path
+import sys
+
+table, family, profile, source, *extra = sys.argv[1:]
+shift = (32 if family == "4" else 128) - 16
+prefixes = set()
+elements = []
+# Inputs are already normalized by iprange. Preserve IPv6 CIDRs for nft.
+with Path(source).open(encoding="ascii") as stream:
+    for line in chain(stream, extra):
+        value = line.strip()
+        if not value:
+            continue
+        if "-" in value:
+            first, last = (ip_address(part.strip()) for part in value.split("-"))
+            literal = f"{first}-{last}"
+        else:
+            net = ip_network(value, strict=False)
+            first, last = net.network_address, net.broadcast_address
+            literal = str(net) if "/" in value else str(first)
+        if first.version != int(family) or last.version != first.version or first > last:
+            sys.exit("Invalid address family or interval in generated policy")
+        if profile != "state":
+            prefixes.update(range(int(first) >> shift, (int(last) >> shift) + 1))
+        elements.append(literal)
+if not elements:
+    sys.exit("Empty generated policy")
+sets = {f"allowlist_v{family}": elements}
+if prefixes:
+    sets[f"prefixes_v{family}"] = map(hex, sorted(prefixes))
+for name, values in sets.items():
+    print(f"flush set inet {table} {name}")
+    print(f"add element inet {table} {name} {{", ", ".join(values), "}")
+PY
+}
+
+# Fingerprint kernel readback. Dynamic SSH entries and changing counters are
+# runtime state; keep rule order, meter definitions and private set contents.
+nft_fingerprints() {
+    nft -j -s list table inet "${NFT_TABLE_NAME}" | python3 -I -c '
+import hashlib
+import json
+import sys
+
+objects = json.load(sys.stdin)["nftables"]
+static, managed = [], {}
+for item in objects:
+    if "metainfo" in item:
+        continue
+    kind, obj = next(iter(item.items()))
+    obj.pop("handle", None)
+    if kind == "set":
+        name = obj["name"]
+        if name in {"allowlist_v4", "allowlist_v6", "prefixes_v4", "prefixes_v6"}:
+            obj.pop("count", None)
+            managed[name] = obj.pop("elem", [])
+        elif name in {"ssh_meter_v4", "ssh_meter_v6"}:
+            obj.pop("count", None)
+            obj.pop("elem", None)
+    static.append(item)
+if not any("table" in item for item in static):
+    sys.exit("Missing table in nftables readback")
+for part in (static, managed):
+    data = json.dumps(part, sort_keys=True, separators=(",", ":")).encode()
+    print(hashlib.sha256(data).hexdigest())
+'
+}
+
+# Helper statuses select a fallback or propagate an explicit read/write failure.
+# shellcheck disable=SC2310
+render_nft_schema() {
+    local private4 private6 prefix4_set='' prefix6_set='' allow6_set=''
+    local prefix4_rule='' prefix6_rule='' allow6_rule='' private_rules=''
+    local flowtable='' admission='' devices trusted
+    printf -v private4 '%s, ' "${PRIVATE_NETS_V4[@]}"
+    printf -v private6 '%s, ' "${PRIVATE_NETS_V6[@]}"
+
+    if [[ ${GEOBLOCK_IPV6} == true ]]; then
+        allow6_set="set ${ALLOW_LIST_NAME_V6} { type ipv6_addr; flags interval; auto-merge; }"
+        allow6_rule="ip6 saddr != @${ALLOW_LIST_NAME_V6} jump GEOIP_DROP"
+    fi
+    if [[ ${FILTER_PROFILE} != state ]]; then
+        # The IPv4 and IPv6 source fields start at bits 96 and 64 respectively.
+        prefix4_set='set prefixes_v4 { typeof @nh,96,16; }'
+        prefix4_rule='meta nfproto ipv4 @nh,96,16 != @prefixes_v4 jump GEOIP_DROP'
+        if [[ ${GEOBLOCK_IPV6} == true ]]; then
+            prefix6_set='set prefixes_v6 { typeof @nh,64,16; }'
+            prefix6_rule='meta nfproto ipv6 @nh,64,16 != @prefixes_v6 jump GEOIP_DROP'
+        fi
+    fi
+    if [[ ${FILTER_PROFILE} != public ]]; then
+        private_rules='ip saddr @private_nets_v4 accept
+        ip6 saddr @private_nets_v6 accept'
+    fi
+    if [[ -n ${FLOWTABLE_INTERFACES} && -n ${FLOWTABLE_TRUSTED_INTERFACES} ]]; then
+        devices=$(expand_interfaces "${FLOWTABLE_INTERFACES}" true) || return
+        trusted=$(expand_interfaces "${FLOWTABLE_TRUSTED_INTERFACES}") || return
+        if [[ -n ${devices} && -n ${trusted} ]]; then
+            flowtable="flowtable f { hook ingress priority 0; devices = { ${devices} }; counter; }"
+            admission="ct state established ct direction original ct status & dnat == 0 iifname { ${trusted} } iifname { ${devices} } oifname { ${devices} } meta l4proto { tcp, udp } flow add @f"
+        else
+            log WARN "No matching flowtable devices or trusted interfaces; using classic forwarding."
+        fi
+    elif [[ -n ${FLOWTABLE_INTERFACES} ]]; then
+        log WARN "Flowtable disabled without trusted initiating interfaces."
+    fi
+
+    cat <<EOF
+table inet ${NFT_TABLE_NAME} {
+    set private_nets_v4 { type ipv4_addr; flags interval; auto-merge; elements = { ${private4%, } }; }
+    set private_nets_v6 { type ipv6_addr; flags interval; auto-merge; elements = { ${private6%, } }; }
+    set ${ALLOW_LIST_NAME_V4} { type ipv4_addr; flags interval; auto-merge; }
+    ${allow6_set}
+    ${prefix4_set}
+    ${prefix6_set}
+    set ssh_meter_v4 { type ipv4_addr; flags dynamic, timeout; timeout 1m; size 65536; }
+    set ssh_meter_v6 { type ipv6_addr; flags dynamic, timeout; timeout 1m; size 65536; }
+    ${flowtable}
+
+    chain GEOIP_DROP {
+        meta nfproto ipv4 limit rate 30/minute burst 10 packets counter log prefix "PREROUTING GEO-DROP: "
+        meta nfproto ipv6 limit rate 30/minute burst 10 packets counter log prefix "PREROUTING6 GEO-DROP: "
+        counter drop
+    }
+    chain SSH_RATE_DROP {
+        meta nfproto ipv4 limit rate 5/minute burst 5 packets counter log prefix "INPUT SSH RATE-DROP: "
+        meta nfproto ipv6 limit rate 5/minute burst 5 packets counter log prefix "INPUT6 SSH RATE-DROP: "
+        counter drop
+    }
+
+    # After conntrack and before DNAT. Established sessions survive policy refresh.
+    chain GEOIP_PREROUTING {
+        type filter hook prerouting priority mangle -2; policy accept;
+        ct state established,related accept
+        iifname "lo" accept
+        ct state invalid counter drop
+        iifname { "wg*", "docker0", "br-*" } accept
+        ${private_rules}
+        meta nfproto ipv6 meta l4proto ipv6-icmp accept
+        ${prefix4_rule}
+        ip saddr != @${ALLOW_LIST_NAME_V4} jump GEOIP_DROP
+        ${prefix6_rule}
+        ${allow6_rule}
+    }
+
+    # Only the trusted original direction may admit a flow after other filters.
+    chain FORWARD {
+        type filter hook forward priority filter + 10; policy accept;
+        ${admission}
+    }
+    chain INPUT {
+        type filter hook input priority filter - 10; policy accept;
+        ct state established,related accept
+        ct state invalid counter drop
+        tcp dport ${SSH_PORT} ct state new jump SSH_GUARD
+    }
+    chain SSH_GUARD {
+        ip saddr @private_nets_v4 accept
+        ip6 saddr @private_nets_v6 accept
+        iifname { "lo", "docker0" } accept
+        iifname "wg*" accept
+        iifname "br-*" accept
+        # A saturated or unavailable meter must fall through to the drop.
+        update @ssh_meter_v4 { ip saddr limit rate 10/second } counter accept
+        update @ssh_meter_v6 { ip6 saddr limit rate 10/second } counter accept
+        counter jump SSH_RATE_DROP
+    }
+}
+EOF
+}
+
 # Replace only our own table; validation failure leaves the active table unchanged.
+# Helper statuses select a fallback or propagate an explicit read/write failure.
+# shellcheck disable=SC2310
 apply_rules_nftables() {
     validate_runtime_lists
     log "INFO" "Preparing native nftables filter..."
 
-    # --- Prepare sets (Stream-based approach) ---
-    # We write the comma-separated elements to temp files instead of variables
-    # to avoid "Argument list too long" or memory issues with massive lists.
-    # The limits are available memory and kernel set capacity, not shell argv.
-
-    local v4_elements_file="${TEMP_DIR}/v4_elements.nft"
-    paste -s -d, "${IP_RANGE_FILE_V4}" >"${v4_elements_file}"
-    local v6_elements_file="${TEMP_DIR}/v6_elements.nft"
-    if [[ "${GEOBLOCK_IPV6}" == true ]]; then
-        paste -s -d, "${IP_RANGE_FILE_V6}" >"${v6_elements_file}"
+    local nft_config_file="${TEMP_DIR}/nft_ruleset.nft" schema="${TEMP_DIR}/nft_schema.nft"
+    local updates="${TEMP_DIR}/nft_sets.nft" batch
+    local -a extra4=() extra6=()
+    if [[ ${FILTER_PROFILE} == public ]]; then
+        extra4=("${PRIVATE_NETS_V4[@]}")
+        extra6=("${PRIVATE_NETS_V6[@]}")
+    fi
+    write_set_updates 4 "${IP_RANGE_FILE_V4}" "${extra4[@]}" >"${updates}" ||
+        die "Generated nftables config failed validation. Existing rules were left untouched."
+    if [[ ${GEOBLOCK_IPV6} == true ]]; then
+        write_set_updates 6 "${IP_RANGE_FILE_V6}" "${extra6[@]}" >>"${updates}" ||
+            die "Generated nftables config failed validation. Existing rules were left untouched."
     fi
 
-    # --- Generate and Apply Ruleset ---
-    local nft_table_exists=false
-    if nft list table inet "${NFT_TABLE_NAME}" >/dev/null 2>&1; then
-        nft_table_exists=true
-    fi
+    render_nft_schema >"${schema}" || die "Cannot render nftables schema"
 
-    # Write the complete ruleset to a temp file before touching kernel state.
-    # We emit the optional delete together with the new table definition so the
-    # kernel sees one atomic nft batch instead of a delete/apply window.
-    local nft_config_file="${TEMP_DIR}/nft_ruleset.nft"
-    log "INFO" "Generating nftables ruleset..."
-    (
-        # Derive nftables set elements from the PRIVATE_NETS_* constants (single source of truth).
-        local priv_v4_elems priv_v6_elems
-        priv_v4_elems=$(printf "%s, " "${PRIVATE_NETS_V4[@]}")
-        priv_v4_elems="${priv_v4_elems%, }"
-        priv_v6_elems=$(printf "%s, " "${PRIVATE_NETS_V6[@]}")
-        priv_v6_elems="${priv_v6_elems%, }"
-
-        if [[ "${nft_table_exists}" == true ]]; then
-            echo "delete table inet ${NFT_TABLE_NAME}"
+    local state="${IP_LIST_DIR}/.nft-${NFT_TABLE_NAME}.state"
+    local shape elements live="" exists=false
+    local -a saved=()
+    shape=$(content_digest "${schema}") || die "Cannot fingerprint nftables schema"
+    elements=$(content_digest "${updates}") || die "Cannot fingerprint nftables sets"
+    local tables table_line
+    tables=$(nft list tables) || die "Cannot enumerate nftables tables; existing rules retained."
+    while IFS= read -r table_line; do
+        if [[ ${table_line} == "table inet ${NFT_TABLE_NAME}" ]]; then
+            exists=true
+            break
         fi
-
-        cat <<EOF
-        table inet ${NFT_TABLE_NAME} {
-            # ========= SETS =========
-            # These sets contain our whitelisted IPs.
-
-            set private_nets_v4 {
-                type ipv4_addr; flags interval; auto-merge;
-                elements = { ${priv_v4_elems} }
-            }
-            set private_nets_v6 {
-                type ipv6_addr; flags interval; auto-merge;
-                elements = { ${priv_v6_elems} }
-            }
-            set ${ALLOW_LIST_NAME_V4} {
-                type ipv4_addr; flags interval; auto-merge;
-                elements = {
-EOF
-        # Inject IPv4 elements directly from the file stream
-        cat "${v4_elements_file}"
-
-        cat <<EOF
-                }
-            }
-
-            # Bounded per-source SSH meters, independent of GeoIP family selection.
-            set ssh_meter_v4 { type ipv4_addr; flags dynamic, timeout; timeout 1m; size 65536; }
-            set ssh_meter_v6 { type ipv6_addr; flags dynamic, timeout; timeout 1m; size 65536; }
-EOF
-
-        # Conditionally inject IPv6 set only if enabled
-        if [[ "${GEOBLOCK_IPV6}" == true ]]; then
-            cat <<EOF
-            set ${ALLOW_LIST_NAME_V6} {
-                type ipv6_addr; flags interval; auto-merge;
-                elements = {
-EOF
-            cat "${v6_elements_file}"
-            cat <<EOF
-                }
-            }
-EOF
-        fi
-
-        # --- Flowtable Definition ---
-        local ft_devs="" ft_trusted=""
-        if [[ -n "${FLOWTABLE_INTERFACES}" && -n "${FLOWTABLE_TRUSTED_INTERFACES}" ]]; then
-            ft_devs=$(expand_interfaces "${FLOWTABLE_INTERFACES}" true)
-            ft_trusted=$(expand_interfaces "${FLOWTABLE_TRUSTED_INTERFACES}")
-            if [[ -n "${ft_devs}" && -n "${ft_trusted}" ]]; then
-                log "INFO" "Enabling Flowtable (Fasttrack) on interfaces: ${ft_devs}"
-                cat <<EOF
-            flowtable f {
-                hook ingress priority 0;
-                devices = { ${ft_devs} };
-                counter;
-            }
-EOF
-            else
-                log "WARN" "No valid interfaces found for Flowtable (after expansion). Skipping."
-                ft_devs=""
+    done <<<"${tables}"
+    # Keep a complete replayable batch as well as a sets-only transaction.
+    {
+        if [[ ${exists} == true ]]; then echo "delete table inet ${NFT_TABLE_NAME}" || die "Cannot stage table deletion"; fi
+        echo "create table inet ${NFT_TABLE_NAME}" || die "Cannot stage table creation"
+        cat -- "${schema}" "${updates}"
+    } >"${nft_config_file}" || die "Cannot assemble nftables transaction"
+    batch=${nft_config_file}
+    if [[ ${exists} == true && -f ${state} ]]; then
+        mapfile -t saved <"${state}"
+        if ((${#saved[@]} == 4)) && [[ ${saved[0]} == "${shape}" ]]; then
+            live=$(nft_fingerprints) || die "Cannot verify live nftables table"
+            if [[ ${live%%$'\n'*} == "${saved[2]}" ]]; then
+                if [[ ${saved[1]} == "${elements}" && ${live#*$'\n'} == "${saved[3]}" ]]; then
+                    log "INFO" "Verified live rules and sets; no firewall update required."
+                    return 0
+                fi
+                batch=${updates}
             fi
-        elif [[ -n "${FLOWTABLE_INTERFACES}" ]]; then
-            log "WARN" "Flowtable disabled: set IP_BLOCKER_FLOWTABLE_TRUSTED_INTERFACES to opt in trusted origins."
         fi
+    fi
 
-        cat <<EOF
-            # ========= CHAINS =========
-
-            # One failed set lookup per packet; logging never replaces the drop.
-            chain GEOIP_DROP {
-                meta nfproto ipv4 limit rate 30/minute burst 10 packets counter log prefix "PREROUTING GEO-DROP: "
-                meta nfproto ipv6 limit rate 30/minute burst 10 packets counter log prefix "PREROUTING6 GEO-DROP: "
-                counter drop
-            }
-
-            # Logging has a global cap per family; exhausting it must never skip DROP.
-            chain SSH_RATE_DROP {
-                meta nfproto ipv4 limit rate 5/minute burst 5 packets counter log prefix "INPUT SSH RATE-DROP: "
-                meta nfproto ipv6 limit rate 5/minute burst 5 packets counter log prefix "INPUT6 SSH RATE-DROP: "
-                counter drop
-            }
-
-            # --- PREROUTING Chain (Main Gatekeeper) ---
-            # Host + forwarded ingress after conntrack (-200), before DNAT (-100).
-            # Flowtable hits bypass this hook; offload admission must stay selective.
-            chain GEOIP_PREROUTING {
-                type filter hook prerouting priority mangle -2; policy accept;
-
-                # 1. Accept critical system/stateful traffic immediately.
-                #    'lo' is loopback (localhost).
-                #    Established sessions in either direction survive policy refreshes.
-                iifname "lo" accept
-                ct state established,related accept
-                ct state invalid counter drop
-
-                # 2. Trust internal tunnel/bridge traffic regardless of IP geography.
-                #    WireGuard authentication happens before packets enter wg*;
-                #    the outer UDP handshake on the WAN still passes GeoIP.
-                iifname { "wg*", "docker0", "br-*" } accept
-
-                # Accept private networks (Docker, WG, LAN) to bypass Geo-IP.
-                #    This prevents locking ourselves out of local management.
-                ip saddr @private_nets_v4 accept
-                ip6 saddr @private_nets_v6 accept
-
-                # 3. CRITICAL: Allow all ICMPv6 *before* geo-blocking.
-                #    NDP and MLD require it; meta l4proto also sees ICMPv6
-                #    behind IPv6 extension headers such as Hop-by-Hop.
-                meta nfproto ipv6 meta l4proto ipv6-icmp accept
-
-                # 4. Geo-IP v4 Filter (DROP)
-                #    Drop all NEW traffic that is NOT in the allowlist.
-                ip saddr != @${ALLOW_LIST_NAME_V4} jump GEOIP_DROP
-
-                # 5. Geo-IP v6 Filter (DROP, if enabled)
-EOF
-        if [[ "${GEOBLOCK_IPV6}" == true ]]; then
-            echo '                ip6 saddr != @'"${ALLOW_LIST_NAME_V6}"' jump GEOIP_DROP'
-        fi
-        cat <<EOF
-            }
-
-            # --- FORWARD Chain (Flowtable Offload) ---
-            # Admission runs after usual Docker (0) and Fail2ban (-1) priorities.
-            # Verify priorities on each host. Already offloaded flows
-            # bypass later hooks, so never offload public DNAT connections.
-            chain FORWARD {
-                type filter hook forward priority filter + 10; policy accept;
-EOF
-        if [[ -n "${ft_devs}" ]]; then
-            cat <<EOF
-                # Reply traffic from a container must not make an externally
-                # initiated connection eligible. Both interfaces must be opted in.
-                ct state established ct direction original ct status & dnat == 0 iifname { ${ft_trusted} } iifname { ${ft_devs} } oifname { ${ft_devs} } meta l4proto { tcp, udp } flow add @f
-EOF
-        fi
-        cat <<EOF
-            }
-
-            # --- INPUT Chain (Host Protection) ---
-            # Handles traffic *to* this server that has *already passed* PREROUTING.
-            # We use 'policy accept' because the main filter is done.
-            chain INPUT {
-                type filter hook input priority filter - 10; policy accept;
-
-                # 1. Drop invalid packets (redundant but safe).
-                ct state invalid counter drop
-
-                # 2. Optimization: Accept established/related traffic immediately.
-                #    This avoids checking SSH rules for every packet of an active session.
-                ct state related,established accept
-
-                # 3. Optimization: Accept private networks (LAN/Docker/WireGuard) immediately.
-                #    GeoIP exemptions do not bypass later base-chain filters.
-                ip saddr @private_nets_v4 accept
-                ip6 saddr @private_nets_v6 accept
-                # Trust local interfaces and WireGuard
-                iifname { "lo", "docker0" } accept
-                iifname "wg*" accept
-                iifname "br-*" accept
-
-                # 4. Allow only successful, under-limit meter evaluations.
-                # A full set/allocation failure skips the rest of its rule, so
-                # the separate fallback must DROP, not accept untracked sources.
-                # Base-chain accept still permits later host firewall hooks.
-                tcp dport ${SSH_PORT} ct state new update @ssh_meter_v4 { ip saddr limit rate 10/second } counter accept
-                tcp dport ${SSH_PORT} ct state new update @ssh_meter_v6 { ip6 saddr limit rate 10/second } counter accept
-                tcp dport ${SSH_PORT} ct state new counter jump SSH_RATE_DROP
-            }
-
-        }
-EOF
-    ) >"${nft_config_file}"
-    # iprange and interval auto-merge already normalize the sets; no extra
-    # optimizer pass, which has conflicted with auto-merge in deployed versions.
-
-    [[ -s "${nft_config_file}" ]] || die "Generated nftables config is empty. Aborting to preserve existing rules."
-
-    if ! nft -c -f "${nft_config_file}"; then
+    if ! nft -c -f "${batch}"; then
         die "Generated nftables config failed validation. Existing rules were left untouched."
     fi
-
-    log "INFO" "Replacing ${NFT_TABLE_NAME} table atomically..."
-    if ! nft -f "${nft_config_file}"; then
+    if ! nft -f "${batch}"; then
         die "nftables ruleset application failed. Existing rules were left untouched."
     fi
-
+    # The receipt is an optimization. A missing receipt forces a full rebuild.
+    # Invalidate the previous receipt first, even if post-apply observation fails.
+    rm -f -- "${state}" || die "Cannot invalidate previous nftables receipt"
+    if [[ -d ${IP_LIST_DIR} ]]; then
+        live=$(nft_fingerprints) || die "nftables transaction applied, but kernel readback failed; next run will rebuild"
+        if [[ ${batch} == "${updates}" && ${live%%$'\n'*} != "${saved[2]}" ]]; then
+            die "Concurrent change to nftables structure during set update"
+        fi
+        local receipt
+        receipt=$(mktemp -- "${IP_LIST_DIR}/.nft-receipt.XXXXXXXX") || die "Cannot stage nftables receipt"
+        printf '%s\n' "${shape}" "${elements}" "${live}" >"${receipt}" || die "Cannot write nftables receipt"
+        mv -Tf -- "${receipt}" "${state}" || die "Cannot save nftables receipt"
+    fi
     log "INFO" "nftables ruleset applied successfully."
 }
 

@@ -15,34 +15,6 @@ export IP_BLOCKER_ENV_FILE="${TEST_TMP}/absent.env"
 export IP_BLOCKER_COUNTRIES=IT IP_BLOCKER_SSH_PORT=22
 export IP_BLOCKER_NAT_INTERFACES='' IP_BLOCKER_FLOWTABLE_INTERFACES=''
 
-(
-    # shellcheck disable=SC1090
-    source "${FIREWALL_SCRIPT}"
-    GEOBLOCK_IPV6=true
-    printf '%s\n' '198.51.100.1-198.51.100.9' '198.51.100.10 -198.51.100.19' \
-        '198.51.100.20- 198.51.100.29' '198.51.100.30 - 198.51.100.39' \
-        '198.51.100.50-198.51.100.40' '198.51.100.256-198.51.100.255' \
-        '198.51.100.1/24-198.51.100.9' '198.51.100.1--198.51.100.9' \
-        '192.0.2.0/24' '2001:db8::/32' >"${TEST_TMP}/ranges"
-    split_ip_families_from_file "${TEST_TMP}/ranges" "${TEST_TMP}/v4" "${TEST_TMP}/v6"
-    printf '%s\n' '198.51.100.1 - 198.51.100.9' '198.51.100.10 - 198.51.100.19' \
-        '198.51.100.20 - 198.51.100.29' '198.51.100.30 - 198.51.100.39' \
-        '192.0.2.0/24' >"${TEST_TMP}/expected"
-    diff -u "${TEST_TMP}/expected" "${TEST_TMP}/v4"
-    grep -qxF '2001:db8::/32' "${TEST_TMP}/v6"
-
-    # Capture the native generator without downloads or kernel changes.
-    parse_arguments
-    GEOBLOCK_IPV6=true
-    TEMP_DIR="${TEST_TMP}"
-    IP_RANGE_FILE_V4="${TEST_TMP}/allow4"
-    IP_RANGE_FILE_V6="${TEST_TMP}/allow6"
-    printf '198.18.0.0/24\n' >"${IP_RANGE_FILE_V4}"
-    printf '2001:db8::/32\n' >"${IP_RANGE_FILE_V6}"
-    nft() { [[ "$1" != list ]]; }
-    apply_rules_nftables >/dev/null
-)
-
 for name in nft ip unshare nsenter python3; do
     command -v "${name}" >/dev/null || {
         printf 'Kernel tests require %s\n' "${name}"
@@ -61,6 +33,21 @@ if [[ "${1:-}" != --isolated ]]; then
 fi
 test_netns="$(readlink /proc/self/ns/net)"
 [[ -n "${IP_BLOCKER_TEST_PARENT_NETNS:-}" && "${test_netns}" != "${IP_BLOCKER_TEST_PARENT_NETNS}" ]]
+(
+    # shellcheck disable=SC1090
+    source "${FIREWALL_SCRIPT}"
+    # Capture the native generator without downloads or kernel changes.
+    parse_arguments
+    GEOBLOCK_IPV6=true
+    TEMP_DIR="${TEST_TMP}"
+    IP_RANGE_FILE_V4="${TEST_TMP}/allow4"
+    IP_RANGE_FILE_V6="${TEST_TMP}/allow6"
+    printf '198.18.0.0/24\n' >"${IP_RANGE_FILE_V4}"
+    printf '2001:db8::/32\n' >"${IP_RANGE_FILE_V6}"
+    nft() { :; }
+    apply_rules_nftables >/dev/null
+)
+
 ip link set lo up
 unshare -n sleep 90 &
 peer_pid=$!
@@ -286,4 +273,4 @@ for _ in range(3):
 PY
 check_tcp_exchange 198.18.0.1
 check_tcp_exchange 2001:db8::1
-printf 'Firewall INPUT, SSH logging/saturation/expiry and range tests passed\n'
+printf 'Firewall INPUT, SSH logging, saturation and expiry tests passed\n'

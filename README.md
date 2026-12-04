@@ -274,11 +274,17 @@ Static checks include strict ShellCheck (`--severity=style --enable=all`), shfmt
 shell syntax, executable modes and example configuration syntax. Unit tests also
 parse the systemd units in a synthetic installation without starting services.
 
+Provisioning tests that need a temporary directory source `tests/init_fixture.sh`.
+Firewall parser cases belong in `test_firewall_parser.sh`; INPUT and forwarding
+tests exercise the generated rules in kernel namespaces. The refresh test covers
+policy changes, drift and preservation of runtime state. Service retry and
+ordering assertions live in `test_systemd_units.sh`.
+
 ## Maintenance conventions
 
-Keep standalone scripts deployable on their own. Share code within the existing
-provisioning and media families; avoid a mandatory utility installation for
-every unrelated command. A sourced helper must document its arguments, caller
+Keep each operational component independently deployable. Share helpers within
+the provisioning, firewall and media families, and install each family with
+its documented companions. A sourced helper must document its arguments, caller
 state and return behavior. Check mutating commands explicitly when a function
 can run in `if`, `!` or `||`: Bash disables `errexit` inside those calls.
 

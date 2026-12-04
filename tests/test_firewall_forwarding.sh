@@ -96,7 +96,8 @@ done
 export IP_BLOCKER_ENV_FILE="${TEST_TMP}/absent.env" IP_BLOCKER_NAT_INTERFACES=''
 export IP_BLOCKER_FLOWTABLE_INTERFACES='wg0 wan0 br-test'
 export IP_BLOCKER_FLOWTABLE_TRUSTED_INTERFACES='wg0 br-test'
-export IP_BLOCKER_COUNTRIES=IT
+export IP_BLOCKER_COUNTRIES=IT IP_BLOCKER_LIST_DIR="${TEST_TMP}/lists"
+mkdir -p -- "${IP_BLOCKER_LIST_DIR}"
 # shellcheck disable=SC1090
 source "${FIREWALL_SCRIPT}"
 parse_arguments
@@ -290,16 +291,21 @@ done
 
 # Atomic filter refresh must preserve VPN and Docker NAT owned elsewhere.
 vpn_before="$(nft list table inet wg0_nat)"
-apply_rules_nftables >/dev/null
+apply_rules_nftables >"${TEST_TMP}/refresh.log" 2>&1
+grep -Fq "no firewall update required" "${TEST_TMP}/refresh.log"
 vpn_after="$(nft list table inet wg0_nat)"
 docker_after="$(nft list table inet docker_test)"
 [[ "${vpn_after}" == "${vpn_before}" ]]
 [[ "${docker_after}" == "${docker_before}" ]]
 # Reject a malformed batch on the real kernel without altering any live table.
 rules_before="$(nft -s list ruleset)"
+cp -- "${TEMP_DIR}/nft_schema.nft" "${TEST_TMP}/saved-schema"
 set +e
 (
-    printf 'not-an-address\n' >"${IP_RANGE_FILE_V4}"
+    render_nft_schema() {
+        cat -- "${TEST_TMP}/saved-schema"
+        printf 'add rule inet ip_blocker missing_chain counter\n'
+    }
     apply_rules_nftables
 ) >"${TEST_TMP}/invalid-batch.log" 2>&1
 status=$?

@@ -39,7 +39,7 @@ Docker access grants substantial control over the host even without UID 0.
 | `npmplus_ech_cloudflare.sh` | POSIX shell, curl, jq, OpenSSL, flock | NPMplus ECH hook; API token in an owner-only `.env` |
 | `docker_network.sh` | Docker CLI/daemon | Docker access; `.env`; verifies explicitly requested driver, IPv6 and IPAM settings |
 | `geo_ip_downloader.sh` | curl, AWK, Python 3, flock; md5sum for RIPE | List directory writer; optional `.env`; invoked by `ip_blocker.sh` |
-| `ip_blocker.sh` | iprange 2.0+ with IPv6/directory/filelist features; native nftables; curl, Python 3, flock, sha256sum | Root; downloader beside it, firewall `.env` and configured list trees |
+| `ip_blocker.sh` | iprange 2.0+ with IPv6/directory/filelist features; native nftables with raw payload sets; curl, Python 3, flock, sha256sum | Root; downloader beside it, firewall `.env` and configured list trees |
 | `ethtool_optimizations.sh` | ethtool | Root or appropriate network capability; `.env` |
 | `devices.sh` | udevadm | Normal user; no sidecar; reads USB metadata |
 | `power_state.sh` | mosquitto_pub with options-file support | Sysfs/options reader and MQTT socket access; `.env` plus private `.conf` |
@@ -129,7 +129,7 @@ New, untrusted SSH traffic has a per-source meter: 10 packets/second, burst 5,
 untracked sources; established sessions remain usable. GeoIP drop logs are
 capped per family at 30/minute (burst 10); SSH logs at 5/minute (burst 5).
 Separate unconditional drop rules enforce both policies even when logging is
-exhausted. A successful filter reload resets meters and counters.
+exhausted. Replacing the whole table resets meters and counters. Refreshing only the sets preserves them.
 
 ### Configuration, cache and startup
 
@@ -166,6 +166,27 @@ can be reused when SHA-256 matches the new raw input, parser version, IPv6 mode
 and both staged derivatives, including an absent family. An unusable fresh input
 can still fall back to the exact previous raw source. Feed files and manual policy
 files retain their identities even when directories contain spaces or brackets.
+
+**Filter profiles.** Every profile checks established sessions first and sends
+only new TCP connections on the configured SSH port through the SSH exemptions
+and meters. Select the lookup strategy with `IP_BLOCKER_FILTER_PROFILE`:
+
+| Value | Intended traffic | GeoIP lookup for new public packets |
+|---|---|---|
+| `private` (default) | Mixed ingress and new private traffic on ordinary interfaces | Keep the private shortcut, then check the first 16 address bits and the exact set |
+| `public` | Mostly public ingress | Merge the private exemptions after all vetoes, then check the prefix and exact sets |
+| `state` | Simple rules or predominantly admitted traffic | Keep the private shortcut and use only the exact set |
+
+A prefix hit alone never grants access. Interface exemptions, ICMPv6 and selective
+software offload follow the same policy across profiles.
+
+**Kernel refresh.** The script checks the live table against the last successful
+schema and set fingerprints. An identical policy needs no kernel write. Changes
+to managed elements replace the exact sets and prefix indexes in one checked
+transaction, preserving SSH meters, counters and the flowtable. A missing table,
+missing receipt, changed structure or unexpected rule triggers a complete rebuild
+of the owned table. Counters and current meter entries are excluded from the drift
+comparison. The hidden receipt is in the list root and is safe to discard.
 
 **Cache publication.** On Linux the filesystem holding the lists must support
 `renameat2(RENAME_EXCHANGE)`. Each cache publishes its validated raw/IPv4/IPv6
@@ -221,7 +242,7 @@ Focused tests:
 ```bash
 (
     set -e
-    for part in config connectivity recovery safety parser input forwarding; do
+    for part in config connectivity recovery safety parser input forwarding refresh; do
         bash "tests/test_firewall_${part}.sh"
     done
     bash tests/test_geoip_lists.sh

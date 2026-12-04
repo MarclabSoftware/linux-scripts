@@ -22,6 +22,12 @@ IP_BLOCKER_ENV_FILE="${ip_blocker_env}" \
     "${REPO_ROOT}/src/scripts/ip_blocker.sh" -C |
     grep -Fx 'ip_blocker configuration is valid' >/dev/null
 
+if IP_BLOCKER_FILTER_PROFILE=unknown IP_BLOCKER_ENV_FILE="${ip_blocker_env}" \
+    "${REPO_ROOT}/src/scripts/ip_blocker.sh" -C 2>/dev/null; then
+    printf 'ip_blocker accepted an unknown filter profile\n' >&2
+    exit 1
+fi
+
 # A populated legacy NAT option cannot silently stop providing VPN egress.
 printf "IP_BLOCKER_NAT_INTERFACES='eth* en*'\n" >>"${ip_blocker_env}"
 if IP_BLOCKER_ENV_FILE="${ip_blocker_env}" \

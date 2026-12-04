@@ -42,7 +42,7 @@ case "$1" in
         IP_RANGE_FILE_V4="${TEST_TMP}/allow4"
         printf '192.0.2.0/24\n' >"${IP_RANGE_FILE_V4}"
         nft() {
-            [[ "$1" != list ]] || return 1
+            [[ "$1" != list ]] || return 0
             [[ "$1" != -f ]] || touch "${TEST_TMP}/applied"
         }
         apply_rules_nftables >"${TEST_TMP}/output" 2>&1
