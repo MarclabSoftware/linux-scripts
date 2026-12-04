@@ -1,8 +1,8 @@
 # Operational scripts
 
-Run `SCRIPT --help` for the syntax of an executable entry point. The firewall
-and media commands also use adjacent helper files. Their installation
-requirements are listed below. All operational scripts are independent of the provisioner.
+Run `SCRIPT --help` (or `-h`) to see its options without loading the host's
+configuration. Each command can run independently of the provisioner.
+The deployment matrix lists the tools and companion files each one needs.
 
 ## Configuration and installation
 
@@ -19,11 +19,15 @@ an upgrade. The account running a script needs read access to its configuration
 and write access to its outputs. Scripts run as root must be installed in paths
 that untrusted accounts cannot change.
 
-Use `--check-config` where supported. It checks configuration and, for some
-components, referenced paths; it does not prove that the remote service,
-hardware or eventual operation works. No real sidecar is needed for `--help`.
+Start with `--check-config` where supported. It validates settings and, for some
+commands, referenced paths. Use the command's documented `--dry-run` mode to
+preview an operation. For Vaultwarden, `vaultwarden_restore.sh --verify latest`
+stages and checks the latest snapshot while the service keeps running.
 
-Install `firewall_common.sh` and `firewall_cache.py` beside `geo_ip_downloader.sh` and `ip_blocker.sh`. The shell library handles DNS, logging and input checks. The Python helper publishes cache generations.
+Install `firewall_common.sh` and `firewall_cache.py` beside `geo_ip_downloader.sh`
+and `ip_blocker.sh`. The shell library handles DNS, configuration, logging and
+signals. The Python helper publishes cache generations. Both `firewall_cache.py`
+and the media helper `media_validate.py` describe their inputs in `--help`.
 
 ## Deployment matrix
 
