@@ -32,6 +32,21 @@ printf 'active swap contents must not be copied\n' >"${TEST_TMP}/root-source${sw
 truncate -s 1M -- "${swap_source}" "${swap_destination}"
 chmod 0600 -- "${swap_destination}"
 mkswap "${swap_destination}" >/dev/null 2>&1
+# The first mismatch must not short-circuit the remaining verification checks.
+mkdir -p -- "${DST_MOUNT_ROOT}/etc"
+printf 'UUID=bad / ext4 defaults 0 1\n' >"${DST_MOUNT_ROOT}/etc/fstab"
+set +e
+(
+    set -e
+    SRC_TABLE_TYPE=gpt SOURCE_BOOTLOADER=rpi-firmware
+    get_uuid() { echo mock; }
+    get_partuuid() { echo mock; }
+    verify_backup
+) >"${TEST_TMP}/verification.log" 2>&1
+verify_status=$?
+set -e
+((verify_status != 0))
+grep -Fq '3 check(s) did not pass' "${TEST_TMP}/verification.log"
 get_fstab_swap_files() { printf '%s\n' "${swap_source}"; }
 get_fstab_swap_devices() { :; }
 validate_incremental_target_layout() { :; }

@@ -597,7 +597,7 @@ _verify_loader_entries() {
             log "INFO" "[PASS] systemd-boot entry${label} $(basename "$entry") updated"
         else
             log "ERROR" "[FAIL] systemd-boot entry${label} $(basename "$entry") NOT updated!"
-            ((failures++))
+            ((failures += 1))
         fi
     done
     [[ "$restore_nullglob" == true ]] && shopt -u nullglob
@@ -1295,7 +1295,7 @@ verify_backup() {
         log "INFO" "[PASS] fstab root entry updated to $expected_root_ref."
     else
         log "ERROR" "[FAIL] fstab root entry was not updated to $expected_root_ref."
-        ((failures++))
+        ((failures += 1))
     fi
 
     if awk -v expected="$expected_boot_ref" -v boot_mount="$BOOT_MOUNT" '
@@ -1312,20 +1312,20 @@ verify_backup() {
         log "INFO" "[PASS] fstab boot entry updated to $expected_boot_ref."
     else
         log "ERROR" "[FAIL] fstab boot entry was not updated to $expected_boot_ref."
-        ((failures++))
+        ((failures += 1))
     fi
 
     # Check cmdline.txt (RPi); path is boot-mount-relative, same as update_destination_config.
     local dst_cmdline="$DST_MOUNT_ROOT$BOOT_MOUNT/cmdline.txt"
     if [[ "$SOURCE_BOOTLOADER" == "rpi-firmware" && ! -f "$dst_cmdline" ]]; then
         log "ERROR" "[FAIL] cmdline.txt is required for Raspberry Pi firmware boot but is missing."
-        ((failures++))
+        ((failures += 1))
     elif [[ -f "$dst_cmdline" ]]; then
         if grep -qF "$root_partuuid" "$dst_cmdline"; then
             log "INFO" "[PASS] cmdline.txt updated with new root PARTUUID."
         else
             log "ERROR" "[FAIL] cmdline.txt does not contain the new root PARTUUID."
-            ((failures++))
+            ((failures += 1))
         fi
     fi
 
@@ -1347,7 +1347,7 @@ verify_backup() {
 
         if ((primary_verify_status != 0 && fallback_verify_status != 0)); then
             log "ERROR" "[FAIL] systemd-boot entries were not verified successfully."
-            ((failures++))
+            ((failures += 1))
         fi
     fi
 
