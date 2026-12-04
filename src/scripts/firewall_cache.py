@@ -7,6 +7,7 @@ generation and belongs to the caller's normal cleanup.
 
 from __future__ import annotations
 
+import argparse
 import ctypes
 import os
 import sys
@@ -90,8 +91,14 @@ def publish(root: Path, stage: Path, names: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="live cache root protected by the caller's lock")
+    parser.add_argument(
+        "stage", type=Path, help="complete private staging directory on the same filesystem"
+    )
+    parser.add_argument("families", nargs="+", help="expected layout: v4 v6, or raw v4 v6")
+    args = parser.parse_args()
     try:
-        root_arg, stage_arg, *families = sys.argv[1:]
-        publish(Path(root_arg), Path(stage_arg), families)
+        publish(args.root, args.stage, args.families)
     except (OSError, ValueError) as error:
         sys.exit(str(error))
