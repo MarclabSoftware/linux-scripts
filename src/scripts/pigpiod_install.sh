@@ -40,6 +40,7 @@ while (($# > 0)); do
         --help | -h)
             printf '%s\n' \
                 'Usage: pigpiod_install.sh [OPTIONS]' \
+                'Build pigpio from the AUR as a normal user and install its systemd sampling configuration.' \
                 '  --cache-dir PATH          AUR source cache' \
                 '  --sample-interval NUMBER  1, 2, 4, 5, 8 or 10 microseconds'
             exit 0

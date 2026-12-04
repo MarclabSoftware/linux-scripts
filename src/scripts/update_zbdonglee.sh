@@ -15,6 +15,17 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 umask 077
 
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
+    cat <<'HELP'
+Usage: update_zbdonglee.sh [--check-config]
+Flash the selected Zigbee coordinator. The normal run may stop Zigbee2MQTT.
+Use --check-config to validate settings without accessing the serial device.
+Check DEVICE and TARGET before flashing. Destructive resets require RESET_CONFIRM=YES.
+Configuration: update_zbdonglee.env or ZBDONGLE_ENV_FILE.
+HELP
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 readonly SCRIPT_DIR
 readonly DEFAULT_ENV_FILE="${SCRIPT_DIR}/update_zbdonglee.env"
@@ -321,12 +332,6 @@ case "${1:-}" in
         (($# == 1)) || die "--check-config accepts no additional arguments"
         validate_config
         printf 'update_zbdonglee configuration is valid\n'
-        exit 0
-        ;;
-    --help | -h)
-        printf '%s\n' \
-            'Usage: update_zbdonglee.sh [--check-config]' \
-            'Configuration: update_zbdonglee.env beside the script or process environment.'
         exit 0
         ;;
     "")

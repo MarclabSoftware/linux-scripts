@@ -34,6 +34,7 @@ while (($# > 0)); do
         --help | -h)
             printf '%s\n' \
                 'Usage: argonone_install.sh [OPTIONS]' \
+                'Build and install argonone-c-git from the AUR as a normal user.' \
                 '  --cache-dir PATH  AUR source cache'
             exit 0
             ;;
