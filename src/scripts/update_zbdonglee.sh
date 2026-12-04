@@ -102,7 +102,10 @@ cleanup() {
     if [[ "${Z2M_STOPPED}" == "1" ]]; then
         if [[ "${rc}" == "0" || "${FLASH_TOUCHED}" == "0" || "${RESTART_Z2M_ON_FLASH_FAILURE}" == "1" ]]; then
             log "Restarting Zigbee2MQTT..."
-            docker start "${Z2M_IDS[@]}" >/dev/null || warn "Could not restart Zigbee2MQTT."
+            if ! docker start "${Z2M_IDS[@]}" >/dev/null; then
+                warn "Could not restart Zigbee2MQTT."
+                ((rc != 0)) || rc=1
+            fi
         else
             warn "Zigbee2MQTT remains stopped because flashing failed after modifying the coordinator."
             warn "Restart it manually with: docker start ${Z2M_IDS[*]}"

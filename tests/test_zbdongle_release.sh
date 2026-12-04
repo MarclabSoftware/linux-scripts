@@ -106,4 +106,20 @@ if (flash /tmp/synthetic output-failure) >/dev/null 2>&1; then
     printf 'flash ignored an output-write failure\n' >&2
     exit 1
 fi
+# A successful flash still fails overall if cleanup cannot restart Zigbee2MQTT.
+set +e
+(
+    set -e
+    Z2M_IDS=(fixture)
+    Z2M_STOPPED=1
+    # cleanup invokes the test double through the EXIT trap.
+    # shellcheck disable=SC2329
+    docker() { return 1; }
+    trap cleanup EXIT
+    exit 0
+) >"${TEST_TMP}/restart.log" 2>&1
+restart_status=$?
+set -e
+((restart_status != 0))
+grep -Fq 'Could not restart Zigbee2MQTT' "${TEST_TMP}/restart.log"
 printf 'Zigbee release and helper tests passed\n'
