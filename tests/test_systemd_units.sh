@@ -69,6 +69,11 @@ for unit in "${units[@]}"; do
         executables+=("${executable}")
     done < <(grep '^Exec' "${unit}" || true)
 done
+# Parse the getty drop-in against a synthetic distribution-owned template too.
+mkdir -p -- "${unit_dir}/getty@.service.d"
+cp -- "${SYSTEMD_DIR}/getty@.service.d/console_powersave.conf" "${unit_dir}/getty@.service.d/"
+printf '[Service]\nExecStart=/usr/bin/true\nStandardInput=tty\nStandardOutput=tty\nTTYPath=/dev/%%I\n' >"${unit_dir}/getty@.service"
+executables+=(/usr/bin/setterm)
 for executable in "${executables[@]}"; do
     mkdir -p -- "${TEST_TMP}${executable%/*}"
     printf '%s\n' '#!/bin/sh' 'exit 0' >"${TEST_TMP}${executable}"
@@ -76,7 +81,7 @@ for executable in "${executables[@]}"; do
 done
 # Also check that the one repo-owned libexec path names a shipped executable.
 [[ -x "${REPO_ROOT}/src/scripts/unbound_update_root_hints.sh" ]]
-verify_units=()
+verify_units=(getty@tty1.service)
 for unit in "${units[@]}"; do
     name="${unit##*/}"
     verify_units+=("${name/@./@test.}")

@@ -22,6 +22,11 @@ configuration name. An account instance is not a path or arbitrary hostname.
 | `kbd_backlight_off@.service` | Actual sysfs LED name as the escaped instance; no script |
 | `getty@.service.d/` | Getty drop-in; applies console blanking and powerdown through optional `setterm` commands |
 
+The getty drop-in sets a one-minute idle timeout before starting the login
+console and re-arms it after startup. Keyboard input wakes the display and
+restarts the timeout. Display setup is best-effort so it cannot prevent console
+login when power management is unavailable.
+
 `cert_monitor` reads its `.env` through `EnvironmentFile=`. Keep that file
 compatible with systemd's environment syntax. Other script-specific sidecars
 are normally sourced by the script; do not put arbitrary shell syntax in a file
