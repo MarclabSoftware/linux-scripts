@@ -174,6 +174,25 @@ for mode in receive_error receive_running receive_stopped receive_unlisted; do
     fi
 done
 
+prepare_case incomplete verify
+for fault in extra key id link; do
+    case ${fault} in
+        extra) touch "${snapshot}/data/unlisted" ;;
+        key) mv "${snapshot}/data/rsa_key.fixture" "${PROBE_ROOT}/key" ;;
+        id) printf '20250101T000000Z\n' >"${snapshot}/SNAPSHOT_ID" ;;
+        link) ln -s /nonexistent "${snapshot}/data/unexpected-link" ;;
+        *) exit 1 ;;
+    esac
+    if "${REPO_ROOT}/src/scripts/vaultwarden_restore.sh" --verify 20260905T000000Z; then exit 1; fi
+    case ${fault} in
+        extra) rm -- "${snapshot}/data/unlisted" ;;
+        key) mv "${PROBE_ROOT}/key" "${snapshot}/data/rsa_key.fixture" ;;
+        id) printf '20260905T000000Z\n' >"${snapshot}/SNAPSHOT_ID" ;;
+        link) unlink "${snapshot}/data/unexpected-link" ;;
+        *) exit 1 ;;
+    esac
+done
+
 prepare_case verify success
 "${REPO_ROOT}/src/scripts/vaultwarden_restore.sh" --verify >/dev/null
 [[ ! -s "${PROBE_ROOT}/commands" ]]

@@ -13,7 +13,7 @@ the service account, root network profile or Unbound configuration name. An acco
 | `ethtool_optimizations@.service` | `ethtool_optimizations.sh`, `.env`, ethtool; runs as root |
 | `ip_blocker@.service` + `.timer` | `ip_blocker.sh`, `geo_ip_downloader.sh`, `firewall_common.sh`, `firewall_cache.py`, root profile and lists, iprange, Python 3 and nftables |
 | `power_state@.service` | `power_state.sh`, `.env`, private Mosquitto options, socket access and the matching udev rule |
-| `vaultwarden_backup@.service` + `.timer` | Sender script/sidecar, source data and SSH key; receiver/recovery sidecar on the peer |
+| `vaultwarden_backup@.service` + `.timer` | Sender, private shell sidecar read by the script, data, SSH key and configured peer. Timeout 2h |
 | `webos_devmode@.service` + `.timer` | Script/sidecar and SSH key; the unit owns a private StateDirectory for cached state |
 | `unbound_ca_bundle_reload@.path` + `.service` | Unbound control socket and distribution-specific CA bundle paths |
 | `unbound_cache_dump@.service` + `.timer` | Writable `/var/lib/INSTANCE`, Unbound account and control socket |

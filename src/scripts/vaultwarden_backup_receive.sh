@@ -132,7 +132,8 @@ tar --no-same-owner --no-same-permissions -xzf "${archive}" -C "${incoming}"
 snapshot_id="$(<"${incoming}/SNAPSHOT_ID")"
 [[ ${snapshot_id} =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "snapshot ID is invalid"
 [[ -f "${incoming}/data/db.sqlite3" ]] || die "snapshot database is missing"
-compgen -G "${incoming}/data/rsa_key*" >/dev/null || die "snapshot RSA keys are missing"
+keys=("${incoming}"/data/rsa_key*)
+[[ -f ${keys[0]} ]] || die "snapshot RSA keys are missing"
 
 # Recreate the sender's manifest from the extracted tree. This also covers
 # unlisted files and GNU sha256sum's escaping of unusual filenames.
@@ -163,6 +164,10 @@ if [[ -n ${STANDBY_MOUNT} ]]; then
     else
         standby_data="${STANDBY_MOUNT}/data"
         standby_previous="${STANDBY_MOUNT}/data.previous"
+        [[ ! -L ${standby_data} && ! -L ${standby_previous} ]] || die "unexpected standby link"
+        if [[ ! -e ${standby_data} && -d ${standby_previous} ]]; then
+            mv -T -- "${standby_previous}" "${standby_data}" || die "cannot recover interrupted standby switch"
+        fi
         standby_stage="$(mktemp -d "${STANDBY_MOUNT}/.standby.XXXXXX")"
 
         cp -a -- "${destination}/data/." "${standby_stage}/"

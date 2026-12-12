@@ -53,8 +53,8 @@ Docker access grants substantial control over the host even without UID 0.
 | `update_debian.sh` | apt-get, flock; enabled optional tools | Root; `.env` and optional backup `.paths`; package operations change the host |
 | `cold_backup.sh` | rsync, findmnt, blkid; mount tools for real runs | Root for mounting; `.env`; mounted readable targets for dry run |
 | `clone_disk.sh` | rsync, parted, util-linux, ext4/FAT tools | Root; interactive source/destination validation and wipe confirmation |
-| `vaultwarden_backup_send.sh` | sqlite3, rsync, tar, OpenSSH, flock | Source data/SSH access; `.env`; receiver installed on the destination |
-| `vaultwarden_backup_receive.sh` | tar, sha256sum, sqlite3, rsync, flock; Docker for standby refresh | Restricted SSH account; `vaultwarden_recovery.env` |
+| `vaultwarden_backup_send.sh` | sqlite3, cp, tar, sha256sum, OpenSSH, flock | Source data/SSH access; `.env`; receiver installed on the destination |
+| `vaultwarden_backup_receive.sh` | tar, sha256sum, sqlite3, cp, flock; Docker for standby refresh | Restricted SSH account; `vaultwarden_recovery.env` |
 | `vaultwarden_restore.sh` | sha256sum, sqlite3, flock; Docker Compose for apply | Snapshot/data access; `vaultwarden_recovery.env`; Docker only for live restore |
 | `update_zbdonglee.sh` | curl, Python 3/uv, universal-silabs-flasher; Docker Compose if configured | Serial-device access; `.env`; explicitly confirmed reset when requested |
 | `argonone_install.sh`, `pigpiod_install.sh` | Script-specific package/build tools | Supported Raspberry Pi hardware; interactive installation/elevation |
@@ -99,7 +99,8 @@ application-consistent. Failed unmounts remain visible for operator recovery.
 
 Before mirroring, ensure all destination trees are disjoint from one another
 and from the sources. The backup verifies the actual mount and UUID again
-before copying.
+before copying. Vaultwarden snapshots need a matching snapshot ID, regular
+key files and a complete manifest covering all data files.
 
 Vaultwarden restore acquires receiver and standby locks, stages beside the real
 data directory, and checks container startup and health before committing.

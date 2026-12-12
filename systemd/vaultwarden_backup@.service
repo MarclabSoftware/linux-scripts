@@ -11,7 +11,7 @@ Type=oneshot
 User=%i
 Group=%i
 UMask=0077
-EnvironmentFile=/home/%i/scripts/vaultwarden_backup_send.env
+TimeoutStartSec=2h
 ExecStart=/home/%i/scripts/vaultwarden_backup_send.sh
 
 NoNewPrivileges=yes

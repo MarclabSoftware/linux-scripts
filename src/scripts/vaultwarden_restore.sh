@@ -7,6 +7,7 @@
 # Settings are shared with the receiver through vaultwarden_recovery.env.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -82,7 +83,7 @@ if [[ ${1:-} == "--check-config" ]]; then
     exit 0
 fi
 
-for command_name in flock realpath sha256sum sqlite3 stat; do
+for command_name in cmp find sort xargs flock realpath sha256sum sqlite3 stat; do
     require_command "${command_name}"
 done
 
@@ -103,11 +104,17 @@ verify_snapshot() {
     local source="${1}"
     local database_check
 
-    [[ -f "${source}/SHA256SUMS" && -f "${source}/data/db.sqlite3" ]] ||
-        die "snapshot files are incomplete"
+    local unexpected
+    unexpected=$(find "${source}" ! -type d ! -type f -print -quit) || die "cannot inspect snapshot"
+    [[ -z ${unexpected} && -f ${source}/SNAPSHOT_ID && -f ${source}/SHA256SUMS &&
+        -f ${source}/data/db.sqlite3 && $(<"${source}/SNAPSHOT_ID") == "${source##*/}" ]] ||
+        die "snapshot files or identity are incomplete"
+    local -a keys=("${source}"/data/rsa_key*)
+    [[ -f ${keys[0]} ]] || die "snapshot RSA keys are missing"
+    # Match the sender and receiver exactly, including escaped filenames.
     (
-        cd -- "${source}"
-        sha256sum --check --strict SHA256SUMS >/dev/null
+        cd -- "${source}" || exit 1
+        find data -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum | cmp -s -- SHA256SUMS -
     ) || die "snapshot checksum verification failed"
     database_check="$(sqlite3 "${source}/data/db.sqlite3" 'PRAGMA integrity_check;')"
     [[ ${database_check} == "ok" ]] || die "snapshot failed SQLite integrity_check"
@@ -141,11 +148,11 @@ else
     [[ ${requested} =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "snapshot ID is invalid"
     snapshot="${SNAPSHOTS_DIR}/${requested}"
 fi
-case "${snapshot}" in
-    "${SNAPSHOTS_DIR}"/*) ;;
-    *) die "snapshot resolves outside the snapshots directory" ;;
-esac
-[[ -d ${snapshot} ]] || die "snapshot does not exist: ${requested}"
+snapshot=$(realpath -e -- "${snapshot}") || die "snapshot does not exist: ${requested}"
+snapshot_root=$(realpath -e -- "${SNAPSHOTS_DIR}") || die "missing snapshot root"
+[[ ${snapshot%/*} == "${snapshot_root}" && ${snapshot##*/} =~ ^[0-9]{8}T[0-9]{6}Z$ &&
+    (${requested} == latest || ${snapshot##*/} == "${requested}") ]] ||
+    die "snapshot resolves outside its expected directory"
 verify_snapshot "${snapshot}"
 
 snapshot_id="$(basename -- "${snapshot}")"
