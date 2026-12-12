@@ -6,6 +6,7 @@
 # when the source is still attached. Unsupported storage layouts abort before
 # formatting. See --help for the supported bootloaders and operating modes.
 set -Eeuo pipefail
+shopt -s inherit_errexit
 
 if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
     cat <<'HELP'
@@ -44,7 +45,7 @@ declare -r INODE_RATIO="16384"
 
 # Required commands for dependency checks
 declare -ra REQUIRED_COMMANDS=(
-    awk basename blkid dd df dirname findmnt fsck fsck.fat fstrim grep lsblk
+    awk basename blkid chmod chown dd find realpath df dirname findmnt fsck fsck.fat fstrim grep lsblk
     mkdir mkfs.ext4 mkfs.vfat mktemp mkswap mount mountpoint mv numfmt partprobe
     parted rm rmdir rsync sed sleep stat sync truncate udevadm umount wipefs
 )
@@ -84,7 +85,7 @@ declare NC=""
 # Global Variables
 declare DST_MOUNT_ROOT=""
 declare SRC_DEVICE=""
-declare DST_DEVICE=""
+declare DST_DEVICE="" DST_IDENTITY=""
 declare SRC_TABLE_TYPE=""
 declare SRC_ROOT_FS_TYPE=""
 declare SRC_BOOT_FS_TYPE=""
@@ -232,7 +233,10 @@ contains_value() {
 
 # Discover disks that can be selected as destinations
 discover_available_disks() {
-    mapfile -t AVAILABLE_DISKS < <(lsblk -dn -p -o NAME,TYPE | awk '$2 == "disk" { print $1 }' || true)
+    local disks
+    disks=$(lsblk -dn -p -o NAME,TYPE | awk '$2 == "disk" { print $1 }') || die "Cannot enumerate disks"
+    [[ -n ${disks} ]] || die "No block disks detected"
+    mapfile -t AVAILABLE_DISKS <<<"${disks}"
     [[ ${#AVAILABLE_DISKS[@]} -gt 0 ]] || die "No block disks were detected by lsblk."
     [[ ${#AVAILABLE_DISKS[@]} -ge 2 ]] || die "At least two whole-disk devices are required (source + destination)."
 }
@@ -396,7 +400,7 @@ validate_supported_source_layout() {
             return 0
         }
         ignored_mount($1, $2) == 0 { print $1 " (" $2 ")" }
-    ' || true)
+    ') || die "Cannot enumerate the source mounts"
     [[ -z $extra_mounts ]] || die "Unsupported layout: additional mounted filesystems under / would be skipped by rsync -x: $extra_mounts"
 
     if [[ -f "$BOOT_MOUNT/cmdline.txt" ]]; then
@@ -420,6 +424,30 @@ validate_supported_source_layout() {
     esac
 }
 
+disk_identity() {
+    local disk=$1 identity seq_file="/sys/class/block/${1##*/}/diskseq" seq=""
+    identity=$(lsblk -dbnr -o MAJ:MIN,SIZE,SERIAL,WWN "$disk") || return
+    [[ -n $identity && $identity != *$'\n'* ]] || return 1
+    if [[ -e $seq_file ]]; then
+        IFS= read -r seq <"$seq_file" || return
+    fi
+    printf '%s %s\n' "$identity" "$seq"
+}
+
+# Reject stacked devices, swap and ambiguous escaped/multi-line mount paths.
+# These require an operator to detach them before another attempt.
+destination_mounts() {
+    local inventory type target
+    inventory=$(lsblk -nr -o TYPE,MOUNTPOINTS "$1") || return
+    [[ -n $inventory ]] || return 1
+    while IFS=' ' read -r type target; do
+        [[ $type == disk || $type == part ]] || return 1
+        [[ -n $target ]] || continue
+        [[ $target == /* && $target != / && $target != *\\* ]] || return 1
+        printf '%s\n' "$target" || return
+    done <<<"$inventory"
+}
+
 # Ensure the destination disk is not mounted anywhere before formatting or fsck.
 # Args: $1 - disk path
 ensure_disk_unmounted() {
@@ -428,7 +456,13 @@ ensure_disk_unmounted() {
     local -a mount_paths=()
     local idx longest_idx longest_len path_len
 
-    mapfile -t mount_paths < <(lsblk -nr -o MOUNTPOINT "$disk" | awk 'NF' || true)
+    local mounts identity
+    # shellcheck disable=SC2310
+    mounts=$(destination_mounts "$disk") || die "Cannot safely enumerate all uses of $disk"
+    # shellcheck disable=SC2310
+    identity=$(disk_identity "$disk") || die "Cannot identify $disk"
+    [[ $identity == "$DST_IDENTITY" && ! $disk -ef $SRC_DEVICE ]] || die "Destination identity changed"
+    if [[ -n $mounts ]]; then mapfile -t mount_paths <<<"$mounts"; fi
     while [[ ${#mount_paths[@]} -gt 0 ]]; do
         longest_idx=0
         longest_len=0
@@ -446,6 +480,11 @@ ensure_disk_unmounted() {
         log "WARN" "Unmounting existing destination mount: $mount_path"
         umount "$mount_path" || die "Failed to unmount destination path $mount_path"
     done
+    # shellcheck disable=SC2310
+    mounts=$(destination_mounts "$disk") || die "Cannot confirm destination unmounted"
+    # shellcheck disable=SC2310
+    identity=$(disk_identity "$disk") || die "Cannot recheck destination identity"
+    [[ -z $mounts && $identity == "$DST_IDENTITY" ]] || die "Destination changed or remains busy"
 }
 
 # Ensure the destination disk selection points to a real whole disk.
@@ -540,13 +579,32 @@ _patch_loader_entries() {
     }
     for entry in "$entries_dir"/*.conf; do
         log "INFO" "Patching systemd-boot entry: $(basename "$entry")"
-        if grep -q "root=" "$entry"; then
-            sed -E -i "s/root=[^[:space:]]+/root=PARTUUID=$new_partuuid/g" "$entry"
+        if grep -Eq '^[[:space:]]*options[[:space:]].*' "$entry"; then
+            sed -E -i "/^[[:space:]]*options[[:space:]]/s/(^|[[:space:]])root=[^[:space:]]+/\1root=PARTUUID=$new_partuuid/g" "$entry"
+            # shellcheck disable=SC2310
+            valid_boot_root "$entry" "" "$new_partuuid" options || die "Missing or ambiguous root in $entry"
             PATCHED_LOADER_ENTRIES=$((PATCHED_LOADER_ENTRIES + 1))
         fi
     done
     [[ $restore_nullglob == true ]] && shopt -u nullglob
     return 0
+}
+
+valid_boot_root() {
+    awk -v uuid="$2" -v partuuid="$3" -v mode="$4" '
+        /^[[:space:]]*#/ { next }
+        mode == "options" && $1 != "options" { next }
+        {
+            for (i=1; i<=NF; i++) {
+                if ($i ~ /^#/) break
+                if ($i !~ /^root=/) continue
+                count++
+                if ((uuid && $i == "root=UUID=" uuid) ||
+                    (partuuid && $i == "root=PARTUUID=" partuuid)) ok=1
+            }
+        }
+        END { exit !(count == 1 && ok) }
+    ' "$1"
 }
 
 # Verify systemd-boot loader entries contain the expected UUID/PARTUUID.
@@ -572,7 +630,8 @@ _verify_loader_entries() {
     }
     for entry in "$entries_dir"/*.conf; do
         found=true
-        if grep -v "^[[:space:]]*#" "$entry" | grep -qF -e "$partuuid" -e "$uuid"; then
+        # shellcheck disable=SC2310
+        if valid_boot_root "$entry" "$uuid" "$partuuid" options; then
             log "INFO" "[PASS] systemd-boot entry${label} $(basename "$entry") updated"
         else
             log "ERROR" "[FAIL] systemd-boot entry${label} $(basename "$entry") NOT updated!"
@@ -798,6 +857,8 @@ select_disks() {
         break
     done
 
+    # shellcheck disable=SC2310
+    DST_IDENTITY=$(disk_identity "$DST_DEVICE") || die "Cannot identify destination disk"
     # Define Destination Partitions
     DST_PART1=$(get_partition_device "$DST_DEVICE" 1)
     DST_PART2=$(get_partition_device "$DST_DEVICE" 2)
@@ -811,7 +872,7 @@ perform_full_backup() {
     # 0. Check Space
     # We check if the USED space on source fits on destination (plus margin).
     # This allows cloning to a smaller drive as long as data fits.
-    local boot_mount_point
+    local boot_mount_point partition parent
     boot_mount_point="$BOOT_MOUNT"
     check_space "/" "$boot_mount_point" "$DST_DEVICE"
 
@@ -819,7 +880,7 @@ perform_full_backup() {
     # We recreate the partition table to match the source type (MBR or GPT).
     ensure_disk_unmounted "$DST_DEVICE"
     log "INFO" "Wiping existing signatures..."
-    wipefs -a "$DST_DEVICE" >/dev/null 2>&1 || true
+    wipefs -a "$DST_DEVICE" >/dev/null || die "Cannot remove old signatures"
 
     log "INFO" "Creating partition table..."
     if [[ $SRC_TABLE_TYPE == "gpt" ]]; then
@@ -838,10 +899,7 @@ perform_full_backup() {
             mkpart primary ext4 "$((BOOT_PARTITION_SIZE_MIB + 1))"MiB 100%
     fi
 
-    # Force kernel to reread partition table
-    # We allow failure here (|| true) because on some systems partprobe fails if devices are busy,
-    # but we verify actual availability with udevadm settle and the loop below.
-    partprobe "$DST_DEVICE" || true
+    partprobe "$DST_DEVICE" || die "Cannot confirm new partition table"
     udevadm settle # Wait for udev to process events
 
     # Wait for partition nodes to appear (defensive)
@@ -851,6 +909,13 @@ perform_full_backup() {
             die "Timed out waiting for partition devices $DST_PART1 / $DST_PART2 to appear."
         fi
         sleep 1
+    done
+
+    ensure_disk_unmounted "$DST_DEVICE"
+    for partition in "$DST_PART1" "$DST_PART2"; do
+        # shellcheck disable=SC2310
+        parent=$(get_parent_disk "$partition") || die "Cannot resolve new partition parent"
+        [[ $parent == "$DST_DEVICE" ]] || die "Incorrect new partition parent"
     done
 
     # 2. Format
@@ -926,33 +991,19 @@ perform_incremental_update() {
 # Mount destination partitions to temporary directory
 mount_destination() {
     DST_MOUNT_ROOT=$(mktemp -d)
-    local restore_dotglob=false
-    local restore_nullglob=false
-    local -a boot_mount_contents=()
+    local mount_path resolved first_entry
 
     log "INFO" "Mounting root to $DST_MOUNT_ROOT..."
     mount "$DST_PART2" "$DST_MOUNT_ROOT"
     MOUNTED_BY_SCRIPT+=("$DST_MOUNT_ROOT")
 
     log "INFO" "Mounting boot to $DST_MOUNT_ROOT$BOOT_MOUNT..."
-    mkdir -p "$DST_MOUNT_ROOT$BOOT_MOUNT"
-
-    # Ensure mountpoint is empty before mounting (avoid hiding files)
-    shopt -q dotglob || {
-        shopt -s dotglob
-        restore_dotglob=true
-    }
-    shopt -q nullglob || {
-        shopt -s nullglob
-        restore_nullglob=true
-    }
-    boot_mount_contents=("$DST_MOUNT_ROOT$BOOT_MOUNT"/*)
-    if ((${#boot_mount_contents[@]} > 0)); then
-        log "WARN" "Mountpoint $DST_MOUNT_ROOT$BOOT_MOUNT is not empty. Cleaning..."
-        rm -rf -- "${boot_mount_contents[@]}"
-    fi
-    [[ $restore_dotglob == true ]] && shopt -u dotglob
-    [[ $restore_nullglob == true ]] && shopt -u nullglob
+    mount_path="$DST_MOUNT_ROOT$BOOT_MOUNT"
+    resolved=$(realpath -m -- "$mount_path") || die "Cannot resolve boot path"
+    [[ $resolved == "$mount_path" ]] || die "Unexpected link in boot mount path"
+    mkdir -p -- "$mount_path"
+    first_entry=$(find "$mount_path" -mindepth 1 -maxdepth 1 -print -quit) || die "Cannot inspect boot mountpoint"
+    [[ -z $first_entry ]] || die "Refusing to hide or delete existing files in $mount_path"
 
     mount "$DST_PART1" "$DST_MOUNT_ROOT$BOOT_MOUNT"
     MOUNTED_BY_SCRIPT+=("$DST_MOUNT_ROOT$BOOT_MOUNT")
@@ -1123,7 +1174,9 @@ update_destination_config() {
             }
             print $0
         }' "$dst_fstab" >"$tmp_fstab"
-        mv "$tmp_fstab" "$dst_fstab"
+        chown --reference="$dst_fstab" -- "$tmp_fstab"
+        chmod --reference="$dst_fstab" -- "$tmp_fstab"
+        mv -T -- "$tmp_fstab" "$dst_fstab"
     fi
 
     # 2. Update cmdline.txt (RPi only)
@@ -1131,7 +1184,9 @@ update_destination_config() {
     if [[ -f $dst_cmdline ]]; then
         log "INFO" "Patching $dst_cmdline..."
         # Replace any existing root= parameter with the new PARTUUID
-        sed -E -i "s/root=[^[:space:]]+/root=PARTUUID=$new_root_partuuid/g" "$dst_cmdline"
+        sed -E -i "/^[[:space:]]*#/!s/(^|[[:space:]])root=[^[:space:]]+/\1root=PARTUUID=$new_root_partuuid/g" "$dst_cmdline"
+        # shellcheck disable=SC2310
+        valid_boot_root "$dst_cmdline" "" "$new_root_partuuid" cmdline || die "Missing or ambiguous root in cmdline.txt"
     fi
 
     # 3. Update systemd-boot entries (x86/Arch specific)
@@ -1300,7 +1355,8 @@ verify_backup() {
         log "ERROR" "[FAIL] cmdline.txt is required for Raspberry Pi firmware boot but is missing."
         ((failures += 1))
     elif [[ -f $dst_cmdline ]]; then
-        if grep -qF "$root_partuuid" "$dst_cmdline"; then
+        # shellcheck disable=SC2310
+        if valid_boot_root "$dst_cmdline" "" "$root_partuuid" cmdline; then
             log "INFO" "[PASS] cmdline.txt updated with new root PARTUUID."
         else
             log "ERROR" "[FAIL] cmdline.txt does not contain the new root PARTUUID."

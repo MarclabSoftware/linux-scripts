@@ -24,6 +24,18 @@ DST_DEVICE=/dev/fake-target
 DST_PART1=/dev/fake-boot
 DST_PART2=/dev/fake-root
 BOOT_MOUNT=/boot
+# No access to real mounts. An incomplete inventory must stop the operation.
+(
+    lsblk() { return 42; }
+    # shellcheck disable=SC2310
+    if (ensure_disk_unmounted "${DST_DEVICE}"); then exit 1; fi
+    mkdir "${TEST_TMP}/entries"
+    printf 'options root=UUID=stale resume=UUID=expected\n' >"${TEST_TMP}/entries/boot.conf"
+    # shellcheck disable=SC2310
+    if _verify_loader_entries "${TEST_TMP}/entries" expected boot ""; then exit 1; fi
+    printf 'options quiet root=PARTUUID=boot rw\n' >"${TEST_TMP}/entries/boot.conf"
+    _verify_loader_entries "${TEST_TMP}/entries" expected boot ""
+)
 swap_source="${TEST_TMP}/swap-source"
 swap_destination="${DST_MOUNT_ROOT}${swap_source}"
 mkdir -p -- "${TEST_TMP}/root-source${TEST_TMP}" "${TEST_TMP}/boot-source" "${swap_destination%/*}"
