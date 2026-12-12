@@ -90,4 +90,49 @@ if MEDIA_ENV_FILE=/nonexistent PATH="${TEST_DIR}/bin:${PATH}" \
     exit 1
 fi
 
+# Fail the second rename after publishing ffmpeg. The old ffprobe is still
+# in place, and the recovery path must leave no partial install or backup.
+unshare -Urn true 2>/dev/null || {
+    printf 'Installer rollback requires a private user/network namespace\n'
+    exit 77
+}
+(
+    cd -- "${TEST_DIR}"
+    mkdir -p -- release/bin fake current
+    for name in ffmpeg ffprobe ffplay; do
+        printf '#!/bin/sh\nexit 0\n' >"release/bin/${name}"
+        chmod 0755 "release/bin/${name}"
+        printf 'original %s\n' "${name}" >"current/${name}"
+    done
+    tar --owner=0 --group=0 -cJf ffmpeg.tar.xz release
+    sha256sum ffmpeg.tar.xz >checksums
+    cat >fake/curl <<'MOCK'
+#!/bin/sh
+set -eu
+while [ "$1" != -o ]; do shift; done
+cp -- "${3##*/}" "$2"
+MOCK
+    cat >fake/mv <<'MOCK'
+#!/bin/sh
+case "$*" in
+    *"/ffprobe "*"current/ffprobe") exit 42 ;;
+esac
+exec /usr/bin/mv "$@"
+MOCK
+    chmod 0700 fake/curl fake/mv
+    export PATH="${TEST_DIR}/fake:${PATH}" TMPDIR="${TEST_DIR}"
+    export FFMPEG_INSTALL_DIR="${TEST_DIR}/current" FFMPEG_INSTALL_ENV_FILE=/nonexistent
+    export FFMPEG_STATIC_URL=https://test.invalid/ffmpeg.tar.xz FFMPEG_CHECKSUMS_URL=https://test.invalid/checksums
+    status=0
+    unshare -Urn "${MEDIA_DIR}/install_static_ffmpeg.sh" || status=$?
+    ((status == 42))
+    for name in ffmpeg ffprobe ffplay; do grep -Fxq "original ${name}" "current/${name}"; done
+    shopt -s nullglob
+    leftovers=(current/.ffmpeg.* install_static_ffmpeg.*)
+    ((${#leftovers[@]} == 0))
+    rm -- fake/mv
+    unshare -Urn "${MEDIA_DIR}/install_static_ffmpeg.sh"
+    for name in ffmpeg ffprobe ffplay; do cmp -- "release/bin/${name}" "current/${name}"; done
+)
+
 printf 'media configuration tests passed\n'

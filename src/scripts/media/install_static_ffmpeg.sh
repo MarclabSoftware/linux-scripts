@@ -7,6 +7,7 @@
 # and aarch64 Linux are detected automatically; other architectures fail closed.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -105,7 +106,7 @@ esac
 
 validate_config
 ((EUID == 0)) || die "run this installer as root"
-for command_name in awk curl dirname find install mktemp sha256sum tar uname; do
+for command_name in awk curl dirname find flock install ln mv mktemp sha256sum tar timeout uname; do
     require_command "${command_name}"
 done
 
@@ -116,8 +117,8 @@ archive_path="${work_dir}/${ARCHIVE_NAME}"
 checksums_path="${work_dir}/checksums.sha256"
 
 log INFO "Downloading ${ARCHIVE_NAME}"
-curl -fL --retry 3 --connect-timeout 20 -o "${archive_path}" "${DOWNLOAD_URL}"
-curl -fL --retry 3 --connect-timeout 20 -o "${checksums_path}" "${CHECKSUMS_URL}"
+timeout 360 curl -q -fL --globoff --proto '=https' --proto-redir '=https' --max-time 300 --retry 3 --connect-timeout 20 -o "${archive_path}" "${DOWNLOAD_URL}"
+timeout 360 curl -q -fL --globoff --proto '=https' --proto-redir '=https' --max-time 300 --retry 3 --connect-timeout 20 -o "${checksums_path}" "${CHECKSUMS_URL}"
 
 expected_checksum="$(
     awk -v archive="${ARCHIVE_NAME}" '
@@ -135,7 +136,7 @@ expected_checksum="$(
     die "checksum manifest does not contain ${ARCHIVE_NAME}"
 printf '%s  %s\n' "${expected_checksum}" "${archive_path}" | sha256sum -c -
 
-tar -xJf "${archive_path}" -C "${work_dir}"
+tar --no-same-owner -xJf "${archive_path}" -C "${work_dir}"
 ffmpeg_path="$(find "${work_dir}" -type f -path '*/bin/ffmpeg' -print -quit)"
 [[ -n ${ffmpeg_path} ]] || die "ffmpeg binary not found in archive"
 binary_dir="$(dirname -- "${ffmpeg_path}")"
@@ -143,10 +144,49 @@ binary_dir="$(dirname -- "${ffmpeg_path}")"
 "${binary_dir}/ffmpeg" -version >/dev/null
 "${binary_dir}/ffprobe" -version >/dev/null
 
-install -d -m 0755 -- "${INSTALL_DIR}"
-install -m 0755 -- "${binary_dir}/ffmpeg" "${binary_dir}/ffprobe" "${INSTALL_DIR}/"
-if [[ ${INSTALL_FFPLAY} == "1" && -x "${binary_dir}/ffplay" ]]; then
-    install -m 0755 -- "${binary_dir}/ffplay" "${INSTALL_DIR}/"
+[[ -d ${INSTALL_DIR} ]] || install -d -m 0755 -- "${INSTALL_DIR}"
+exec 9<"${INSTALL_DIR}"
+flock -n 9 || die "another FFmpeg installation is in progress"
+binaries=(ffmpeg ffprobe)
+if [[ ${INSTALL_FFPLAY} == 1 ]]; then
+    [[ -x ${binary_dir}/ffplay ]] || die "ffplay requested but not present"
+    "${binary_dir}/ffplay" -version >/dev/null
+    binaries+=(ffplay)
 fi
+stage=$(mktemp -d -- "${INSTALL_DIR}/.ffmpeg.XXXXXXXX")
+published=()
+finish_install() {
+    local rc=$? name rollback_failed=false
+    if ((rc != 0)); then
+        for name in "${published[@]}"; do
+            # The rename is atomic. If the staged binary still exists the
+            # backup is a hard link to the original, which needs no restore.
+            [[ ! -e ${stage}/${name} ]] || continue
+            if [[ -e ${stage}/${name}.old || -L ${stage}/${name}.old ]]; then
+                mv -fT -- "${stage}/${name}.old" "${INSTALL_DIR}/${name}" || rollback_failed=true
+            else
+                rm -f -- "${INSTALL_DIR}/${name}" || rollback_failed=true
+            fi
+        done
+    fi
+    rm -rf -- "${work_dir}"
+    [[ ${rollback_failed} == false ]] || die "Rollback failed. Inspect ${stage}"
+    rm -rf -- "${stage}"
+    exit "${rc}"
+}
+trap finish_install EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+for name in "${binaries[@]}"; do
+    install -m 0755 -- "${binary_dir}/${name}" "${stage}/${name}"
+    if [[ -e ${INSTALL_DIR}/${name} || -L ${INSTALL_DIR}/${name} ]]; then
+        [[ ! -d ${INSTALL_DIR}/${name} ]] || die "Unexpected directory in install path"
+        ln -P -- "${INSTALL_DIR}/${name}" "${stage}/${name}.old"
+    fi
+done
+for name in "${binaries[@]}"; do
+    published+=("${name}")
+    mv -fT -- "${stage}/${name}" "${INSTALL_DIR}/${name}"
+done
 
 log INFO "Installed verified FFmpeg binaries in ${INSTALL_DIR}"

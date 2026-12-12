@@ -60,7 +60,7 @@ Docker access grants substantial control over the host even without UID 0.
 | `argonone_install.sh`, `pigpiod_install.sh` | Script-specific package/build tools | Supported Raspberry Pi hardware; interactive installation/elevation |
 | `media/convert_to_mp4.sh`, `standardize_mp4.sh`, `fix_corrupt_images.sh` | FFmpeg, ffprobe, Python 3 | Normal user with media write access; `media_common.sh` and optional `media_tools.env` |
 | `media/archive_source_files.sh` | findutils, realpath, FFmpeg, ffprobe, Python 3 | Source/archive write access; same media library/configuration |
-| `media/install_static_ffmpeg.sh` | curl, tar, xz, checksum tools | Download/build directory access and install privilege; optional `.env`; x86_64/aarch64 |
+| `media/install_static_ffmpeg.sh` | curl, timeout, flock, tar, xz, checksum tools | Download/build directory access and install privilege; optional `.env`; x86_64/aarch64 |
 | `unbound_update_root_hints.sh` | curl, unbound-checkconf, unbound-control | Root under the supplied service; installed at the libexec path in the systemd guide |
 
 DNS overrides in the firewall/downloader additionally require their documented
