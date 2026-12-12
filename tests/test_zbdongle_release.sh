@@ -18,17 +18,16 @@ RESET_MODE=full
 TARGET=zbdonglee
 RECOVERY_INCLUDE_PRERELEASES=0
 RUN_DIR="${TEST_TMP}"
-curl() {
-    local destination=""
-    while (($#)); do
-        if [[ $1 == -o ]]; then
-            destination="$2"
-            shift
-        fi
-        shift
-    done
-    cp -- "${TEST_TMP}/fixture.json" "${destination}"
-}
+# GNU timeout launches a separate process. Provide a real fixture executable.
+mkdir -p -- "${TEST_TMP}/bin"
+export PATH="${TEST_TMP}/bin:${PATH}" ZB_METADATA="${TEST_TMP}/fixture.json"
+cat >"${TEST_TMP}/bin/curl" <<'MOCK'
+#!/bin/sh
+set -eu
+while [ "$1" != -o ]; do shift; done
+cp -- "$ZB_METADATA" "$2"
+MOCK
+chmod 0700 -- "${TEST_TMP}/bin/curl"
 for mode in missing null app_only nvm_only both invalid; do
     python3 - "${TEST_TMP}/fixture.json" "${mode}" <<'PY'
 import json, pathlib, sys
@@ -123,3 +122,37 @@ set -e
 ((restart_status != 0))
 grep -Fq 'Could not restart Zigbee2MQTT' "${TEST_TMP}/restart.log"
 printf 'Zigbee release and helper tests passed\n'
+
+# Synthetic device and commands only. A digest mismatch must abort before
+# Docker. On partial stop only the successfully stopped ID may be restarted.
+mkdir -p -- "${TEST_TMP}/bin"
+cat >"${TEST_TMP}/bin/curl" <<'MOCK'
+#!/bin/sh
+set -eu
+while [ "$1" != -o ]; do shift; done
+printf 'fixture' >"$2"
+MOCK
+cat >"${TEST_TMP}/bin/docker" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >>"${STOPS_LOG}"
+case "$1" in
+    ps) printf 'first\nsecond\nthird\n' ;;
+    stop) [ "$2" != second ] ;;
+    start) exit 0 ;;
+    *) exit 99 ;;
+esac
+MOCK
+chmod 0700 -- "${TEST_TMP}/bin/"*
+checksum=$(printf 'fixture' | sha256sum)
+for digest in "${SHA256_ZBDONGLEE}" "${checksum%% *}"; do
+    if env -i HOME="${TEST_TMP}" PATH="${TEST_TMP}/bin:${PATH}" ZBDONGLE_ENV_FILE=/nonexistent \
+        DEVICE=/dev/null TARGET=zbdonglee FLASHER_BIN=/usr/bin/false YES=1 STOP_Z2M=1 \
+        STOPS_LOG="${TEST_TMP}/stops" MIN_FIRMWARE_BYTES=1 SHA256_ZBDONGLEE="${digest}" \
+        "${REPO_ROOT}/src/scripts/update_zbdonglee.sh" >"${TEST_TMP}/flash-test.log" 2>&1; then exit 1; fi
+    if [[ ${digest} == "${SHA256_ZBDONGLEE}" ]]; then
+        [[ ! -e ${TEST_TMP}/stops ]]
+        grep -Fq "SHA256 mismatch" "${TEST_TMP}/flash-test.log"
+    fi
+done
+printf 'ps -q --filter label=com.docker.compose.project=zigbee2mqtt\nstop first\nstop second\nstart first\n' >"${TEST_TMP}/expected-stops"
+cmp -- "${TEST_TMP}/expected-stops" "${TEST_TMP}/stops"

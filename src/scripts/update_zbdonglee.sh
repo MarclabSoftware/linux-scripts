@@ -59,7 +59,9 @@ load_environment
 
 # Public defaults can be overridden when a different firmware build is needed.
 URL_ZBDONGLEE="${URL_ZBDONGLEE:-https://github.com/Nerivec/silabs-firmware-builder/releases/download/v2026.6.0-pre1/sonoff_zbdonglee_zigbee_ncp_2026.6.0_9.1.0_115200_sw_flow.gbl}"
+SHA256_ZBDONGLEE="${SHA256_ZBDONGLEE:-1a191f0cb7430f6301e776ec812294268a6c8cdbb72604efd68288692cd8b98b}"
 URL_MG24="${URL_MG24:-https://github.com/Nerivec/silabs-firmware-builder/releases/download/v2026.6.0-pre1/sonoff_dongle-pmg24_zigbee_ncp_2026.6.0_9.1.0_460800_sw_flow.gbl}"
+SHA256_MG24="${SHA256_MG24:-05dbc1568ac8bf3f67aa31fe771d4c5553aeca5e0ecae1338a0d90d0042f5a0e}"
 
 # Normal use:
 #   ./update_zbdonglee.sh
@@ -128,20 +130,19 @@ cleanup() {
 
 download() {
     local url="$1" dest="$2" min_bytes="$3" sha="${4:-}" tmp="${2}.part" size actual
-    log "Downloading: ${url}"
+    [[ ${sha} =~ ^[[:xdigit:]]{64}$ ]] || die "missing or invalid SHA-256 for ${dest##*/}"
+    log "Downloading: ${dest##*/}"
     rm -f "${tmp}"
-    curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -o "${tmp}" "${url}"
+    timeout 180 curl -q -fL --globoff --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 16777216 --retry 3 --retry-delay 2 --connect-timeout 20 -o "${tmp}" "${url}"
     size="$(wc -c <"${tmp}" | tr -d '[:space:]')"
     [[ ${size} -ge ${min_bytes} ]] || die "download is unexpectedly small (${size} bytes): ${url}"
-    if [[ -n ${sha} ]]; then
-        if command -v sha256sum >/dev/null 2>&1; then
-            printf '%s  %s\n' "${sha}" "${tmp}" | sha256sum -c - >/dev/null
-        else
-            actual="$(shasum -a 256 "${tmp}" | awk '{print $1}')"
-            [[ ${actual} == "${sha}" ]] || die "SHA256 mismatch for ${url}"
-        fi
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual=$(sha256sum <"${tmp}") || die "cannot hash downloaded image"
+    else
+        actual=$(shasum -a 256 <"${tmp}") || die "cannot hash downloaded image"
     fi
-    mv -f "${tmp}" "${dest}"
+    [[ ${actual%% *} == "${sha,,}" ]] || die "SHA256 mismatch for ${dest##*/}"
+    mv -fT -- "${tmp}" "${dest}"
 }
 
 find_device() {
@@ -212,12 +213,15 @@ recovery_assets() {
 
     json="${RUN_DIR}/recovery-release.json"
     log "Resolving recovery assets: ${RECOVERY_REPO} (${RECOVERY_RELEASE})"
-    curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 20 -o "${json}" "${api}"
+    timeout 120 curl -q -fsSL --globoff --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 16777216 --retry 3 --retry-delay 2 --connect-timeout 20 -o "${json}" "${api}"
 
     if ! out="$(
-        python3 - "${json}" "${mode}" "${app_asset}" "${nvm3_asset}" <<'PY'
-import json, re, sys
+        python3 -I - "${json}" "${mode}" "${app_asset}" "${nvm3_asset}" <<'PY'
+import json
+import re
+import sys
 from urllib.parse import urlsplit
+
 path, mode, app_name, nvm_name = sys.argv[1:5]
 with open(path, encoding="utf-8") as f:
     data = json.load(f)
@@ -311,6 +315,8 @@ validate_config() {
     [[ ${WORKDIR} == /* ]] || die "WORKDIR must be an absolute path"
     [[ -z ${DEVICE} || ${DEVICE} == /dev/* ]] ||
         die "DEVICE must be a path below /dev"
+    [[ ${SHA256_ZBDONGLEE} =~ ^[[:xdigit:]]{64}$ && ${SHA256_MG24} =~ ^[[:xdigit:]]{64}$ ]] ||
+        die "Firmware SHA-256 values must contain 64 hex digits"
     [[ ${URL_ZBDONGLEE} =~ ^https:// ]] ||
         die "URL_ZBDONGLEE must use HTTPS"
     [[ ${URL_MG24} =~ ^https:// ]] ||
@@ -345,17 +351,26 @@ validate_config
 need curl
 need tee
 need wc
+need flock
+need timeout
 find_device
+[[ -c ${DEVICE} ]] || die "not a serial device: ${DEVICE}"
+device_id=$(stat -Lc '%t-%T' -- "${DEVICE}")
+mkdir -p -- "${WORKDIR}"
+exec 9>"${WORKDIR}/device-${device_id}.lock"
+flock -n 9 || die "another update is using this serial device"
 
 case "${TARGET}" in
     zbdonglee)
         FW_URL="${URL_ZBDONGLEE}"
+        FW_SHA="${SHA256_ZBDONGLEE}"
         BAUD="115200"
         TOKEN="zbdonglee"
         PROBE_METHODS="ezsp:115200,bootloader:115200"
         ;;
     mg24)
         FW_URL="${URL_MG24}"
+        FW_SHA="${SHA256_MG24}"
         BAUD="460800"
         TOKEN="mg24"
         PROBE_METHODS="ezsp:460800,bootloader:115200"
@@ -387,8 +402,8 @@ else
     die "install universal-silabs-flasher, uvx or uv"
 fi
 
-RUN_DIR="${WORKDIR}/$(date '+%Y%m%d-%H%M%S')-${TARGET}"
-mkdir -p "${RUN_DIR}"
+printf -v started '%(%Y%m%d-%H%M%S)T' -1
+RUN_DIR=$(mktemp -d -- "${WORKDIR}/${started}-${TARGET}-XXXXXXXX")
 recovery_assets
 
 FW_FILE="${RUN_DIR}/${FW_URL##*/}"
@@ -402,19 +417,20 @@ if [[ ${YES} != "1" ]]; then
     [[ ${answer} == "FLASH" ]] || die "operation cancelled"
 fi
 
-download "${FW_URL}" "${FW_FILE}" "${MIN_FIRMWARE_BYTES}"
+download "${FW_URL}" "${FW_FILE}" "${MIN_FIRMWARE_BYTES}" "${FW_SHA}"
 [[ ${RESET_MODE} != "app" && ${RESET_MODE} != "full" ]] || download "${APP_URL}" "${APP_FILE}" "${MIN_CLEAR_BYTES}" "${APP_SHA}"
 [[ ${RESET_MODE} != "nvm3" && ${RESET_MODE} != "full" ]] || download "${NVM3_URL}" "${NVM3_FILE}" "${MIN_CLEAR_BYTES}" "${NVM3_SHA}"
 
 if [[ ${STOP_Z2M} == "1" ]]; then
     need docker
     docker_ps_output="$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}")"
-    while IFS= read -r id; do [[ -n ${id} ]] && Z2M_IDS+=("${id}"); done <<<"${docker_ps_output}"
-    if [[ ${#Z2M_IDS[@]} -gt 0 ]]; then
-        log "Stopping Zigbee2MQTT..."
-        docker stop "${Z2M_IDS[@]}" >/dev/null
+    while IFS= read -r id; do
+        [[ -n ${id} ]] || continue
+        log "Stopping Zigbee2MQTT container ${id}"
+        docker stop "${id}" >/dev/null || die "cannot stop ${id}"
+        Z2M_IDS+=("${id}")
         Z2M_STOPPED=1
-    fi
+    done <<<"${docker_ps_output}"
 fi
 
 # probe() deliberately returns pipeline failure to this fallback.

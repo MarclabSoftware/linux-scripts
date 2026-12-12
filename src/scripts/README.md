@@ -56,7 +56,7 @@ Docker access grants substantial control over the host even without UID 0.
 | `vaultwarden_backup_send.sh` | sqlite3, cp, tar, sha256sum, OpenSSH, flock | Source data/SSH access; `.env`; receiver installed on the destination |
 | `vaultwarden_backup_receive.sh` | tar, sha256sum, sqlite3, cp, flock; Docker for standby refresh | Restricted SSH account; `vaultwarden_recovery.env` |
 | `vaultwarden_restore.sh` | sha256sum, sqlite3, flock; Docker Compose for apply | Snapshot/data access; `vaultwarden_recovery.env`; Docker only for live restore |
-| `update_zbdonglee.sh` | curl, Python 3/uv, universal-silabs-flasher; Docker Compose if configured | Serial-device access; `.env`; explicitly confirmed reset when requested |
+| `update_zbdonglee.sh` | curl, timeout, flock, SHA-256 tools, Python 3/uv, universal-silabs-flasher; Docker Compose if configured | Serial-device access; `.env`; explicitly confirmed reset when requested |
 | `argonone_install.sh`, `pigpiod_install.sh` | Script-specific package/build tools | Supported Raspberry Pi hardware; interactive installation/elevation |
 | `media/convert_to_mp4.sh`, `standardize_mp4.sh`, `fix_corrupt_images.sh` | FFmpeg, ffprobe, Python 3 | Normal user with media write access; `media_common.sh` and optional `media_tools.env` |
 | `media/archive_source_files.sh` | findutils, realpath, FFmpeg, ffprobe, Python 3 | Source/archive write access; same media library/configuration |
@@ -108,6 +108,15 @@ Failed restore attempts recover the previous data and initial running/stopped
 state when possible. Failed rollback retains the named transaction directory;
 do not remove it until the active data and container state have been verified.
 `--verify` does not require Docker or change the live data directory.
+## Device updates and service accounts
+
+The two coordinator URLs and their SHA-256 digests are paired in
+[the example](update_zbdonglee.env.example). The defaults use
+[release v2026.6.0-pre1](https://github.com/Nerivec/silabs-firmware-builder/releases/tag/v2026.6.0-pre1).
+Update URL and digest together. Recovery images need release digests too. A
+failed download or checksum aborts before stopping containers. Use one working
+directory and account for updates so all runs share the device lock.
+
 
 ## Firewall
 
