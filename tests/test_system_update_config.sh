@@ -25,6 +25,9 @@ EOF
         "${REPO_ROOT}/src/scripts/update_${platform}.sh" --check-config |
         grep -Fx "update_${platform} configuration is valid" >/dev/null
 
+    printf 'relative-path\n' >"${paths_file}"
+    if SYSTEM_UPDATE_ENV_FILE="${env_file}" "${REPO_ROOT}/src/scripts/update_${platform}.sh" --check-config; then exit 1; fi
+    printf '/etc/hosts\n' >"${paths_file}"
     chmod 0666 "${env_file}"
     if SYSTEM_UPDATE_ENV_FILE="${env_file}" \
         "${REPO_ROOT}/src/scripts/update_${platform}.sh" --check-config 2>/dev/null; then

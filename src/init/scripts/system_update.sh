@@ -54,14 +54,18 @@ parse_package_list() {
     output_ref=()
     [[ -n ${package_list} ]] || return 0
 
+    if [[ ${package_list} == *, || ${package_list} == *[$'\r\n']* ]]; then
+        printf 'Package lists must be one line without trailing separators\n' >&2
+        return 1
+    fi
     IFS=, read -r -a raw_packages <<<"${package_list}"
     for package in "${raw_packages[@]}"; do
         # Accept readable lists such as "git, htop" without passing whitespace
         # as part of a package name.
         package="${package#"${package%%[![:space:]]*}"}"
         package="${package%"${package##*[![:space:]]}"}"
-        [[ -n ${package} ]] || {
-            printf 'Package lists must not contain empty entries\n' >&2
+        [[ -n ${package} && ${package} != -* && ${package} != *[[:space:]]* ]] || {
+            printf 'Invalid or empty package name\n' >&2
             return 1
         }
         output_ref+=("${package}")
@@ -282,13 +286,14 @@ update_debian_system() {
     local -a packages=()
     local ntp_package zram_package
 
+    parse_package_list "${CONFIG_APT_PACKAGES:-}" packages || return
+
     printf '\nRefreshing APT package metadata\n'
     apt-get update
 
     printf '\nUpdating all Debian packages\n'
     apt-get dist-upgrade
 
-    parse_package_list "${CONFIG_APT_PACKAGES:-}" packages
     zram_package="$(zram_package_name apt)"
     [[ -z ${zram_package} ]] || packages+=("${zram_package}")
     ntp_package="$(ntp_package_name apt)"

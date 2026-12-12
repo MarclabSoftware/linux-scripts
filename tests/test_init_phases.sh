@@ -170,7 +170,7 @@ grep -Fx 'pacman -Syu --needed sudo pacman-contrib git htop' \
 grep -Fx 'yay -Syu --aur' "${call_log}" >/dev/null
 grep -Fx 'pacman -Qtdq' "${call_log}" >/dev/null
 grep -Fx 'pacman -Rns --noconfirm fake-orphan' "${call_log}" >/dev/null
-grep -Fx 'paccache -rk0' "${call_log}" >/dev/null
+grep -Fx 'paccache -rk2' "${call_log}" >/dev/null
 grep -Fx 'yay -Sc --aur --noconfirm' "${call_log}" >/dev/null
 
 # A second invocation in the same boot must not update or configure again.

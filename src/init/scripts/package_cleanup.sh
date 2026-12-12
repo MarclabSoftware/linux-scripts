@@ -15,13 +15,23 @@ cleanup_pacman_packages() {
     checkCommand paccache
 
     printf '\nRemoving orphaned Pacman packages\n'
-    mapfile -t orphaned_packages < <(pacman -Qtdq 2>/dev/null || true)
+    local orphan_list status=0 diagnostics
+    diagnostics=$(mktemp) || return
+    orphan_list=$(pacman -Qtdq 2>"${diagnostics}") || status=$?
+    if ((status != 0)) && [[ ${status} != 1 || -n ${orphan_list} || -s ${diagnostics} ]]; then
+        cat -- "${diagnostics}" >&2
+        rm -f -- "${diagnostics}"
+        printf 'Cannot determine orphaned packages\n' >&2
+        return 1
+    fi
+    rm -f -- "${diagnostics}"
+    if [[ -n ${orphan_list} ]]; then mapfile -t orphaned_packages <<<"${orphan_list}"; fi
     if ((${#orphaned_packages[@]} > 0)); then
         pacman -Rns --noconfirm "${orphaned_packages[@]}"
     fi
 
-    printf '\nEmptying the Pacman package cache\n'
-    paccache -rk0
+    printf '\nKeeping two versions in the Pacman package cache\n'
+    paccache -rk2
 
     if yay_path="$(command -v yay 2>/dev/null)"; then
         checkCommand sudo

@@ -65,12 +65,9 @@ validate_boolean() {
     [[ ${value} == "0" || ${value} == "1" ]] || die "${name} must be 0 or 1"
 }
 
-create_backup() (
-    # Keep cleanup local to this backup, including failures before package updates.
-    local timestamp partial backup_file path optional
-    local -a paths=()
-    [[ ${BACKUP_ENABLED} == 1 ]] || return 0
-    require_command tar
+read_backup_paths() {
+    local path optional
+    local -n selected=$1
     [[ -f ${BACKUP_PATHS_FILE} && -r ${BACKUP_PATHS_FILE} ]] ||
         die "backup paths file is not readable: ${BACKUP_PATHS_FILE}"
 
@@ -91,9 +88,18 @@ create_backup() (
             log INFO "Optional backup path is absent: ${path}"
             continue
         fi
-        paths+=("${path}")
+        selected+=("${path}")
     done <"${BACKUP_PATHS_FILE}"
-    ((${#paths[@]} > 0)) || die "no existing backup paths were selected"
+    ((${#selected[@]} > 0)) || die "no existing backup paths were selected"
+}
+
+create_backup() (
+    # Keep cleanup local to this backup, including failures before package updates.
+    local timestamp partial backup_file
+    local -a paths=()
+    [[ ${BACKUP_ENABLED} == 1 ]] || return 0
+    require_command tar
+    read_backup_paths paths
 
     mkdir -p -- "${BACKUP_DIR}" || die "cannot create backup directory"
     timestamp="$(date -u +%Y%m%dT%H%M%SZ)" || return
@@ -124,7 +130,17 @@ update_packages() {
     log INFO "Upgrading installed packages"
     pacman -Syu --noconfirm
 
-    mapfile -t orphans < <(pacman -Qtdq 2>/dev/null || true)
+    local orphan_list status=0 diagnostics
+    diagnostics=$(mktemp) || return
+    orphan_list=$(pacman -Qtdq 2>"${diagnostics}") || status=$?
+    if ((status != 0)) && [[ ${status} != 1 || -n ${orphan_list} || -s ${diagnostics} ]]; then
+        cat -- "${diagnostics}" >&2
+        rm -f -- "${diagnostics}"
+        printf 'Cannot determine orphaned packages\n' >&2
+        return 1
+    fi
+    rm -f -- "${diagnostics}"
+    if [[ -n ${orphan_list} ]]; then mapfile -t orphans <<<"${orphan_list}"; fi
     if ((${#orphans[@]} > 0)); then
         log INFO "Removing ${#orphans[@]} orphaned package(s)"
         pacman -Rns --noconfirm "${orphans[@]}"
@@ -201,8 +217,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ${check_config} == "true" ]]; then
-    [[ ${BACKUP_ENABLED} == "0" || -r ${BACKUP_PATHS_FILE} ]] ||
-        die "backup paths file is not readable: ${BACKUP_PATHS_FILE}"
+    if [[ ${BACKUP_ENABLED} == 1 ]]; then
+        checked_paths=()
+        read_backup_paths checked_paths
+    fi
     printf 'update_arch configuration is valid\n'
     exit 0
 fi

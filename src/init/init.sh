@@ -11,6 +11,7 @@
 # shellcheck source-path=SCRIPTDIR
 
 set -euo pipefail
+shopt -s inherit_errexit
 umask 077
 
 SCRIPT_PATH="$(readlink -f -- "${BASH_SOURCE[0]}")"
@@ -251,6 +252,17 @@ if [[ ${CONFIG_INIT_DOCKER_COMPOSE_START} == true ]]; then
     validateDockerComposeConfiguration
 fi
 
+# The package-manager selector is shared by preflight and phase one.
+# shellcheck source=scripts/system_update.sh
+. "${SCRIPT_D}/scripts/system_update.sh"
+
+# Output is filled by nameref. Only parse errors matter at preflight.
+# shellcheck disable=SC2034
+declare -a validated_packages=()
+parse_package_list "${CONFIG_PACMAN_PACKAGES:-}" validated_packages
+parse_package_list "${CONFIG_APT_PACKAGES:-}" validated_packages
+unset validated_packages
+
 if [[ ${check_config} == true ]]; then
     printf 'init configuration is valid\n'
     exit 0
@@ -267,10 +279,6 @@ user_record="$(getent passwd "${CONFIG_USER}")" ||
 IFS=: read -r _ _ _ _ _ HOME_USER_D _ <<<"${user_record}"
 readonly HOME_USER_D
 readonly HOME_ROOT_D="/root"
-
-# The package-manager selector is shared by preflight and phase one.
-# shellcheck source=scripts/system_update.sh
-. "${SCRIPT_D}/scripts/system_update.sh"
 
 runPreflight() {
     local package_manager active_service
