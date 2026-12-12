@@ -344,14 +344,17 @@ read_boot_id() {
 }
 
 read_phase_state() {
-    local stored_boot_id
-
-    [[ -f ${STATE_F} && -r ${STATE_F} ]] ||
-        die "phase state is not readable: ${STATE_F}"
-    stored_boot_id="$(<"${STATE_F}")"
-    [[ ${stored_boot_id} =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] ||
-        die "invalid phase state in ${STATE_F}; remove it after inspection"
-    printf '%s\n' "${stored_boot_id}"
+    local -a state=()
+    [[ -f ${STATE_F} && -r ${STATE_F} && ! -L ${STATE_F} ]] || die "phase state is not readable"
+    mapfile -t state <"${STATE_F}" || die "cannot read phase state"
+    ((${#state[@]} == 3)) ||
+        die "Legacy or incomplete phase state. Finish with the original provisioner or inspect ${STATE_F} before restarting"
+    [[ ${state[0]} =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] ||
+        die "invalid saved boot ID"
+    [[ ${state[1]} == "v2 ${provision_digest}" ]] || die "Provisioning files changed. Resume with the original artifact"
+    [[ ${state[2]} == pending || ${state[2]} == restored ]] || die "invalid provisioning checkpoint"
+    phase_one_boot_id=${state[0]}
+    restore_checkpoint=${state[2]}
 }
 
 write_phase_state() (
@@ -360,7 +363,7 @@ write_phase_state() (
     install -d -m 0700 -- "${state_dir}" || return
     temporary="$(mktemp -- "${state_dir}/.init-state.XXXXXXXX")" || return
     trap 'rm -f -- "${temporary}"' EXIT
-    printf '%s\n' "${state_boot_id}" >"${temporary}" || return
+    printf '%s\n' "${state_boot_id}" "v2 ${provision_digest}" "${2:-pending}" >"${temporary}" || return
     mv -fT -- "${temporary}" "${STATE_F}"
 )
 
@@ -464,8 +467,9 @@ run_phase_two() {
     if [[ ${CONFIG_INIT_DOCKER_NETWORK_ADD_CUSTOM_BRIDGE} == true ]]; then
         createCustomDockerBridgeNetwork
     fi
-    if [[ ${CONFIG_INIT_BACKUP_RESTORE} == true ]]; then
+    if [[ ${CONFIG_INIT_BACKUP_RESTORE} == true && ${restore_checkpoint} == pending ]]; then
         restoreBackup
+        write_phase_state "${phase_one_boot_id}" restored
     fi
     if [[ ${CONFIG_INIT_DOCKER_COMPOSE_START} == true ]]; then
         startDockerCompose
@@ -475,8 +479,21 @@ run_phase_two() {
 current_boot_id="$(read_boot_id)"
 readonly current_boot_id
 
-if [[ -e ${STATE_F} ]]; then
-    phase_one_boot_id="$(read_phase_state)"
+# Hash contents only. Deployment directories and archive timestamps vary.
+provision_digest=$(
+    export LC_ALL=C
+    {
+        for component in "${SCRIPT_PATH}" "${CONFIG_F}" "${SCRIPT_D}"/scripts/*.sh; do
+            [[ -f ${component} && ! -L ${component} ]] || exit 1
+            sha256sum <"${component}" || exit 1
+        done
+    } | sha256sum
+) || die "cannot fingerprint provisioner"
+provision_digest=${provision_digest%% *}
+readonly provision_digest
+
+if [[ -e ${STATE_F} || -L ${STATE_F} ]]; then
+    read_phase_state
     readonly phase_one_boot_id
     if [[ ${phase_one_boot_id} == "${current_boot_id}" ]]; then
         die "phase 1 is complete; reboot before running init again"

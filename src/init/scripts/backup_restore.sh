@@ -5,7 +5,7 @@
 # Restores a trusted archive into an explicit destination during phase two.
 # Member names are checked before extraction to reject absolute paths and
 # parent-directory traversal. Archives remain administrator-controlled input;
-# special files and link metadata are intentionally preserved.
+# only a full-system restore may preserve links or special files.
 #
 # Configuration and helpers are injected by init.sh.
 
@@ -39,7 +39,7 @@ validateBackupArchive() {
     }
 
     listing="$(mktemp)" || return
-    if ! tar --list --quoting-style=escape --file "${archive}" \
+    if ! TAR_OPTIONS="" tar --list --quoting-style=escape --file "${archive}" \
         >"${listing}"; then
         rm -f -- "${listing}"
         printf 'Backup archive is invalid: %s\n' "${archive}" >&2
@@ -68,6 +68,32 @@ validateBackupArchive() {
     }
 }
 
+# Confined restores publish a verified tree in one rename onto an empty
+# destination. Never traverse the old directory or links provided by the TAR.
+restoreConfinedBackup() (
+    local archive=$1 destination=$2 resolved stage first
+    resolved=$(realpath -e -- "${destination}") || return
+    [[ ${resolved} != / && ${resolved} == "${destination%/}" ]] || return 1
+    first=$(find "${resolved}" -mindepth 1 -maxdepth 1 -print -quit) || return
+    [[ -z ${first} ]] || {
+        printf 'Confined restore requires an empty destination\n' >&2
+        return 1
+    }
+    stage=$(mktemp -d -- "${resolved%/*}/.restore.XXXXXXXX") || return
+    trap 'rm -rf -- "${stage}"' EXIT
+    TAR_OPTIONS="" tar --list --verbose --quoting-style=escape --file "${archive}" >"${stage}/listing" || return
+    awk 'substr($0,1,1) !~ /^[-d]$/ {bad=1} END {exit (bad || !NR)}' "${stage}/listing" || {
+        printf 'Confined restore only accepts files and directories\n' >&2
+        return 1
+    }
+    mkdir -- "${stage}/tree" || return
+    TAR_OPTIONS="" tar --extract --file "${archive}" --directory "${stage}/tree" \
+        --numeric-owner --same-owner --same-permissions || return
+    chown --reference="${resolved}" -- "${stage}/tree" || return
+    chmod --reference="${resolved}" -- "${stage}/tree" || return
+    mv -T -- "${stage}/tree" "${resolved}" || return
+)
+
 restoreBackup() {
     local archive destination
 
@@ -86,12 +112,16 @@ restoreBackup() {
     validateBackupArchive "${archive}" || return
 
     printf '\nRestoring %s into %s\n' "${archive}" "${destination}"
-    tar --extract \
-        --file "${archive}" \
-        --directory "${destination}" \
-        --numeric-owner \
-        --same-owner \
-        --same-permissions \
-        --keep-directory-symlink
+    if [[ ${destination} != / ]]; then
+        restoreConfinedBackup "${archive}" "${destination}" || return
+    else
+        TAR_OPTIONS="" tar --extract \
+            --file "${archive}" \
+            --directory "${destination}" \
+            --numeric-owner \
+            --same-owner \
+            --same-permissions \
+            --keep-directory-symlink || return
+    fi
     printf 'Backup restored\n'
 }

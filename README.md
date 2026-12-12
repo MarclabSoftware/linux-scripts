@@ -120,7 +120,10 @@ sudo reboot
 After the machine has really rebooted, reconnect and paste the same, unchanged
 artifact again. The second run performs enabled post-reboot operations such as
 Docker login, custom network creation, restore and Compose startup, then removes
-the phase marker.
+the phase marker. The marker binds both phases to the same script, configuration
+and module contents. Complete any older cycle with its original artifact before
+upgrading. A completed restore is recorded before Compose starts so a failed
+startup can be retried without repeating the restore.
 
 The second run is required even when no post-reboot option is enabled. Running
 the artifact a third time starts a new provisioning cycle.
@@ -143,6 +146,18 @@ phase 2 fails, fix the problem and rerun the same artifact after that reboot.
 The provisioner uses an exclusive lock and stores its phase marker under
 `/var/lib/linux-scripts/`. Do not delete the marker merely to bypass the reboot
 check.
+
+A full restore to `/` can overwrite system files. A separate destination must be
+an empty, real directory. That mode accepts only regular files and directories,
+stages them alongside the destination and renames the tree into place. Docker IP
+validation requires Python 3. When registry login is enabled, Compose uses the
+same user and home as the login. Ensure that account can read the Compose file
+and access the daemon.
+
+Existing shell profiles are preserved. The provisioner maintains a dedicated
+Bash fragment, adds its loader once and retains stricter file permissions.
+Review warnings about unrecognized legacy files for conflicting settings. Pacman
+cleanup keeps two versions of each package.
 
 ## What the provisioner can manage
 

@@ -187,6 +187,11 @@ fi
 
 # A different boot ID unlocks phase two and successful completion clears state.
 printf '%s\n' "${boot_two}" >"${boot_id_file}"
+cp -- "${config_file}" "${TEST_TMP}/original"
+printf '\n# changed configuration\n' >>"${config_file}"
+# shellcheck disable=SC2310
+if run_init >/dev/null 2>&1; then exit 1; fi
+cp -- "${TEST_TMP}/original" "${config_file}"
 run_init >/dev/null
 "${root_command[@]}" test ! -e "${state_file}"
 [[ ! -s ${call_log} ]]
@@ -217,6 +222,31 @@ grep -Fx 'dpkg --audit' "${call_log}" >/dev/null
 "${root_command[@]}" test -f "${state_file}"
 
 printf '%s\n' "${boot_one}" >"${boot_id_file}"
+run_init >/dev/null
+"${root_command[@]}" test ! -e "${state_file}"
+
+# Only Compose is retried after a successful restore. A second extraction
+# into the now nonempty destination would fail, even with an unchanged TAR.
+mkdir -p "${TEST_TMP}/source" "${TEST_TMP}/restored"
+printf 'sample\n' >"${TEST_TMP}/source/value"
+tar -cf "${TEST_TMP}/source.tar" -C "${TEST_TMP}/source" .
+printf 'services: {}\n' >"${TEST_TMP}/compose.yaml"
+cat >>"${config_file}" <<EOF
+CONFIG_INIT_BACKUP_RESTORE=true
+CONFIG_BACKUP_FILE_PATH='${TEST_TMP}/source.tar'
+CONFIG_BACKUP_RESTORE_DESTINATION='${TEST_TMP}/restored'
+CONFIG_INIT_DOCKER_COMPOSE_START=true
+CONFIG_DOCKER_COMPOSE_FILE_PATH='${TEST_TMP}/compose.yaml'
+EOF
+printf '#!/bin/sh\nexit 42\n' >"${fake_bin}/docker"
+chmod 0755 "${fake_bin}/docker"
+run_init >/dev/null
+printf '%s\n' "${boot_two}" >"${boot_id_file}"
+# shellcheck disable=SC2310
+if run_init >/dev/null 2>&1; then exit 1; fi
+"${root_command[@]}" grep -Fxq restored "${state_file}"
+"${root_command[@]}" grep -Fxq sample "${TEST_TMP}/restored/value"
+printf '#!/bin/sh\nexit 0\n' >"${fake_bin}/docker"
 run_init >/dev/null
 "${root_command[@]}" test ! -e "${state_file}"
 

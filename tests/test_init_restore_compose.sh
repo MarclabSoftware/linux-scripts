@@ -24,6 +24,11 @@ tar --create --file "${CONFIG_BACKUP_FILE_PATH}" \
     --directory "${source_directory}" .
 
 validateBackupRestoreConfiguration
+mkdir "${TEST_TMP}/other"
+ln -s "${TEST_TMP}/other" "${restore_directory}/etc"
+expect_failure restoreBackup
+[[ ! -e ${TEST_TMP}/other/example.conf ]]
+unlink "${restore_directory}/etc"
 restoreBackup >/dev/null
 grep -Fx 'restored' "${restore_directory}/etc/example.conf" >/dev/null
 
