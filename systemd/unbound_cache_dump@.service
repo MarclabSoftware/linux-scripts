@@ -19,6 +19,10 @@ UMask=0077
 StandardOutput=append:/var/lib/%i/cache.dump.tmp
 ExecStartPre=/usr/bin/install -m 0600 /dev/null /var/lib/%i/cache.dump.tmp
 ExecStart=/usr/bin/unbound-control -s /run/%i/%i.ctl dump_cache
+ExecStartPost=/usr/bin/test -s /var/lib/%i/cache.dump.tmp
+ExecStartPost=/usr/bin/grep -Fxq END_RRSET_CACHE /var/lib/%i/cache.dump.tmp
+ExecStartPost=/usr/bin/grep -Fxq END_MSG_CACHE /var/lib/%i/cache.dump.tmp
+ExecStartPost=/usr/bin/grep -Fxq EOF /var/lib/%i/cache.dump.tmp
 ExecStartPost=/usr/bin/mv -f /var/lib/%i/cache.dump.tmp /var/lib/%i/cache.dump
 TimeoutStartSec=1min
 
