@@ -1,6 +1,6 @@
 [Unit]
 Description=Apply configured ethtool optimizations
-# Instance: Linux account that owns /home/<instance>/scripts.
+# Instance: root-managed configuration under /etc/linux-scripts/<instance>.
 # Example: ethtool_optimizations@service-user.service
 Documentation=man:ethtool(8)
 Wants=network-online.target
@@ -11,16 +11,18 @@ Type=oneshot
 User=root
 Group=root
 
-# The instance name selects the account whose scripts directory is used.
-ExecStart=/home/%i/scripts/ethtool_optimizations.sh
+UMask=0077
+Environment=ETHTOOL_ENV_FILE=/etc/linux-scripts/%i/ethtool_optimizations.env
+ExecStartPre=/usr/bin/test -r /etc/linux-scripts/%i/ethtool_optimizations.env
+ExecStart=/usr/local/libexec/linux-scripts/ethtool_optimizations.sh
 
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
 ProtectClock=yes
 ProtectControlGroups=yes
-ProtectHome=read-only
+ProtectHome=yes
 ProtectHostname=yes
 ProtectKernelLogs=yes
 ProtectKernelModules=yes

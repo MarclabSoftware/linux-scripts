@@ -139,6 +139,21 @@ firewall_load_environment() {
     [[ -f ${env_file} && -r ${env_file} ]] || die "environment file is not readable: ${env_file}"
     env_mode=$(stat -c '%a' -- "${env_file}") || die "cannot inspect environment file: ${env_file}"
     (((8#${env_mode} & 8#022) == 0)) || die "environment file must not be group/world writable: ${env_file}"
+    # A writable parent can replace an otherwise read-only policy before sourcing.
+    [[ ! -L ${env_file} ]] || die "environment file must not be a symlink"
+    if ((EUID == 0)); then
+        local path owner permissions
+        path=$(realpath -e -- "${env_file}") || die "cannot resolve environment file"
+        [[ ${path} == "${env_file}" ]] || die "root requires a canonical absolute environment path"
+        while [[ -n ${path} ]]; do
+            owner=$(stat -c %u -- "${path}") || die "cannot check environment owner"
+            permissions=$(stat -c %a -- "${path}") || die "cannot check environment permissions"
+            [[ ${owner} == 0 ]] || die "root requires root-owned environment paths"
+            (((8#${permissions} & 0022) == 0 || (8#${permissions} & 01000) != 0)) ||
+                die "insecure environment parent: ${path}"
+            path=${path%/*}
+        done
+    fi
     set -a
     # shellcheck disable=SC1090
     source "${env_file}"

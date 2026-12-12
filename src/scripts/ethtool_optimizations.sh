@@ -40,6 +40,21 @@ load_environment() {
     (((8#${env_mode} & 8#022) == 0)) ||
         die "environment file must not be group/world writable: ${env_file}"
 
+    # A writable parent can replace an otherwise read-only policy before sourcing.
+    [[ ! -L ${env_file} ]] || die "environment file must not be a symlink"
+    if ((EUID == 0)); then
+        local path owner permissions
+        path=$(realpath -e -- "${env_file}") || die "cannot resolve environment file"
+        [[ ${path} == "${env_file}" ]] || die "root requires a canonical absolute environment path"
+        while [[ -n ${path} ]]; do
+            owner=$(stat -c %u -- "${path}") || die "cannot check environment owner"
+            permissions=$(stat -c %a -- "${path}") || die "cannot check environment permissions"
+            [[ ${owner} == 0 ]] || die "root requires root-owned environment paths"
+            (((8#${permissions} & 0022) == 0 || (8#${permissions} & 01000) != 0)) ||
+                die "insecure environment parent: ${path}"
+            path=${path%/*}
+        done
+    fi
     set -a
     # The environment file is trusted administrator-controlled shell syntax.
     # shellcheck disable=SC1090
@@ -114,13 +129,23 @@ for pattern in "${patterns[@]}"; do
         processed["${interface_name}"]=1
         ((++matched))
 
+        arguments=()
         for setting in "${settings[@]}"; do
-            feature="${setting%%=*}"
-            state="${setting#*=}"
-            if [[ ${DRY_RUN} == "1" ]]; then
-                printf 'ethtool -K %s %s %s\n' "${interface_name}" "${feature}" "${state}"
-            else
-                ethtool -K "${interface_name}" "${feature}" "${state}"
+            arguments+=("${setting%%=*}" "${setting#*=}")
+        done
+        if [[ ${DRY_RUN} == "1" ]]; then
+            printf 'ethtool -K %s' "${interface_name}"
+            printf ' %s' "${arguments[@]}"
+            printf '\n'
+            continue
+        fi
+        ethtool -K "${interface_name}" "${arguments[@]}"
+        features=$(LC_ALL=C ethtool -k "${interface_name}")
+        for setting in "${settings[@]}"; do
+            if ! awk -v key="${setting%%=*}:" -v state="${setting#*=}" \
+                '$1 == key && $2 == state {ok=1} END {exit !ok}' <<<"${features}"; then
+                printf 'Cannot confirm %s on %s (unsupported, aliased or unchanged)\n' \
+                    "${setting}" "${interface_name}" >&2
             fi
         done
     done

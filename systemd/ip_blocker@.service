@@ -1,6 +1,6 @@
 [Unit]
 Description=Update GeoIP firewall rules
-# Instance: Linux account that owns /home/<instance>/scripts.
+# Instance: root-managed configuration under /etc/linux-scripts/<instance>.
 # Example: ip_blocker@service-user.service
 # Downloads have bounded attempts and validated caches; retry when unavailable.
 # Missing Docker/flowtable interfaces do not prevent the base filter from loading.
@@ -12,21 +12,32 @@ Type=oneshot
 User=root
 Group=root
 
-# The instance name selects the account whose scripts directory is used.
-ExecStart=/home/%i/scripts/ip_blocker.sh
+UMask=0077
+StateDirectory=linux-scripts/%i
+StateDirectoryMode=0700
+RuntimeDirectory=ip_blocker.lock
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Environment=IP_BLOCKER_ENV_FILE=/etc/linux-scripts/%i/ip_blocker.env
+Environment=GEOIP_ENV_FILE=/etc/linux-scripts/%i/geo_ip_downloader.env
+Environment=IP_BLOCKER_LIST_DIR=/var/lib/linux-scripts/%i/lists
+Environment=IP_BLOCKER_POLICY_DIR=/etc/linux-scripts/%i/lists
+ExecStartPre=/usr/bin/test -r /etc/linux-scripts/%i/ip_blocker.env
+ExecStart=/usr/local/libexec/linux-scripts/ip_blocker.sh
 TimeoutStartSec=15min
 Restart=on-failure
 RestartSec=60s
 
 # Firewall administration requires root and a narrow capability set.
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+CapabilityBoundingSet=CAP_NET_ADMIN
 NoNewPrivileges=true
 PrivateDevices=true
 PrivateTmp=true
 ProtectControlGroups=true
 ProtectKernelModules=true
 ProtectKernelTunables=true
-ProtectSystem=full
+ProtectHome=yes
+ProtectSystem=strict
 RestrictNamespaces=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 

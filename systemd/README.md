@@ -2,8 +2,7 @@
 
 These are system units, not user-manager units. Install only the service and
 trigger selected for a particular host. Each template documents its instance:
-usually the account owning `/home/ACCOUNT/scripts`, or the Unbound service and
-configuration name. An account instance is not a path or arbitrary hostname.
+the service account, root network profile or Unbound configuration name. An account instance is not a path or arbitrary hostname.
 
 ## Companion files
 
@@ -12,7 +11,7 @@ configuration name. An account instance is not a path or arbitrary hostname.
 | `cert_monitor@.service` | `cert_monitor.sh`, private `.env`, certificate read access and PFX output access |
 | `docker_network@.service` | `docker_network.sh`, `.env`, Docker service and account socket access |
 | `ethtool_optimizations@.service` | `ethtool_optimizations.sh`, `.env`, ethtool; runs as root |
-| `ip_blocker@.service` + `.timer` | Both firewall/downloader scripts, firewall sidecar, configured list trees, iprange and native nftables |
+| `ip_blocker@.service` + `.timer` | `ip_blocker.sh`, `geo_ip_downloader.sh`, `firewall_common.sh`, `firewall_cache.py`, root profile and lists, iprange, Python 3 and nftables |
 | `power_state@.service` | `power_state.sh`, `.env`, private Mosquitto options, socket access and the matching udev rule |
 | `vaultwarden_backup@.service` + `.timer` | Sender script/sidecar, source data and SSH key; receiver/recovery sidecar on the peer |
 | `webos_devmode@.service` + `.timer` | Script/sidecar and SSH key; the unit owns a private StateDirectory for cached state |
@@ -82,6 +81,52 @@ protection before the first successful run. Keep the router/OCI access policy
 in force. Missing flowtable interfaces only disable offload; they do not block
 the base filter. See the [firewall guide](../src/scripts/README.md#firewall)
 for policy, cache handling, NAT and flow offload.
+
+## Root network units
+
+**Migrate files before replacing the firewall or Ethernet unit.** The instance
+selects a profile under `/etc/linux-scripts/PROFILE`. Root no longer executes
+the scripts in the account home. Keep a working management session and a copy
+of the old installation. Complete these steps with the old schedule stopped
+and no running refresh. Retain the current kernel table throughout migration.
+
+1. Install the four files listed above and `ethtool_optimizations.sh` as needed
+   under `/usr/local/libexec/linux-scripts`. Use root-owned directories and
+   executables at mode 0755. The sourced library can use 0644.
+2. Create `/etc/linux-scripts/PROFILE` as root with mode 0700. Review and copy
+   `ip_blocker.env`, optional `geo_ip_downloader.env` and, if used,
+   `ethtool_optimizations.env` as root-owned regular files at 0600. Remove
+   overrides for the old list and lock paths. Leave the global lock at
+   `/run/ip_blocker.lock/lock` for both service and CLI.
+3. Put the manual trees under `/etc/linux-scripts/PROFILE/lists`. Create all
+   four directories `{allow,block}/manual/{v4,v6}` even when empty. Include
+   `sources.txt`, `domains.txt` and any legacy manual files. Keep this tree
+   read-only to the service. Put a trusted copy of the other list data under
+   `/var/lib/linux-scripts/PROFILE/lists`. Preserve hidden generations, relative
+   aliases and timestamps together. Use root ownership and mode 0700 on the
+   state directory. Review cache links before use.
+4. Validate the same paths used by the unit. Replace `PROFILE` throughout.
+
+```bash
+sudo env IP_BLOCKER_ENV_FILE=/etc/linux-scripts/PROFILE/ip_blocker.env \
+  GEOIP_ENV_FILE=/etc/linux-scripts/PROFILE/geo_ip_downloader.env \
+  IP_BLOCKER_LIST_DIR=/var/lib/linux-scripts/PROFILE/lists \
+  IP_BLOCKER_POLICY_DIR=/etc/linux-scripts/PROFILE/lists \
+  /usr/local/libexec/linux-scripts/ip_blocker.sh --check-config
+sudo env ETHTOOL_ENV_FILE=/etc/linux-scripts/PROFILE/ethtool_optimizations.env \
+  /usr/local/libexec/linux-scripts/ethtool_optimizations.sh --dry-run
+```
+
+Install the matching templates, reload the manager and verify the concrete
+instances with `systemd-analyze verify`. Start each selected service once.
+Check its journal, actual sets, new connections and offload settings before
+enabling the schedule. To roll back, stop the schedule, restore matching old
+files and units together, reload and verify again. Never remove a lock while
+another process may hold it.
+
+If protection must start before networking, arrange a separate local boot
+policy on that host and test offline boot, administrative access and recovery
+before enabling it. These templates leave upstream restrictions in place.
 
 ## Root-hints helper installation and recovery
 

@@ -89,8 +89,18 @@ for executable in "${executables[@]}"; do
     printf '%s\n' '#!/bin/sh' 'exit 0' >"${TEST_TMP}${executable}"
     chmod 0755 -- "${TEST_TMP}${executable}"
 done
-# Also check that the one repo-owned libexec path names a shipped executable.
-[[ -x "${REPO_ROOT}/src/scripts/unbound_update_root_hints.sh" ]]
+# Each privileged script must be shipped and live outside account homes.
+for unit in "${SYSTEMD_DIR}/ip_blocker@.service" "${SYSTEMD_DIR}/ethtool_optimizations@.service" "${SYSTEMD_DIR}/unbound_roothints@.service"; do
+    entry=$(grep -E '^ExecStart=/usr/local/libexec/linux-scripts/' "${unit}")
+    entry=${entry%% *}
+    [[ -x "${REPO_ROOT}/src/scripts/${entry##*/}" ]]
+    grep -Fxq 'ProtectHome=yes' "${unit}"
+done
+for helper in geo_ip_downloader.sh firewall_common.sh firewall_cache.py; do
+    [[ -f "${REPO_ROOT}/src/scripts/${helper}" ]]
+    grep -Fq "${helper}" "${SYSTEMD_DIR}/README.md"
+done
+grep -Fxq 'RuntimeDirectoryPreserve=yes' "${firewall_unit}"
 verify_units=(getty@tty1.service)
 for unit in "${units[@]}"; do
     name="${unit##*/}"

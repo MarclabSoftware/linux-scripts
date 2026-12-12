@@ -231,8 +231,9 @@ Private sidecars, generated artifacts, credentials and logs are excluded by
 | `npm_cleaner.sh` | Clean Certbot CSR/key files and certificate archive versions | `.env`, dry run by default |
 | `argonone_install.sh`, `pigpiod_install.sh` | Hardware-specific installers | CLI |
 
-`media_common.sh` is a sourced library; every other `.sh` file under `src/scripts/`
-is an executable entry point. `clone_disk.sh` is storage-layout-sensitive and
+`firewall_common.sh` and `media_common.sh` are sourced libraries. The other
+`.sh` files under `src/scripts/` are executable entry points. Before upgrading
+either root network unit, follow the [installation and migration guide](systemd/README.md#root-network-units). `clone_disk.sh` is storage-layout-sensitive and
 must be reviewed before use on a different system.
 
 ## Development checks
