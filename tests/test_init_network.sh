@@ -67,7 +67,7 @@ for legacy_name in \
     21-network_ipv6_disable.conf; do
     legacy_file="${TEST_TMP}/etc/sysctl.d/${legacy_name}"
     mkdir -p -- "${legacy_file%/*}"
-    printf 'legacy\n' >"${legacy_file}"
+    printf '# Managed by linux-scripts\nlegacy\n' >"${legacy_file}"
 done
 
 configureNetwork "${TEST_TMP}" >/dev/null

@@ -9,6 +9,8 @@ set -euo pipefail
 # shellcheck source=init_fixture.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
+# shellcheck source=../src/init/scripts/utils.sh
+. "${REPO_ROOT}/src/init/scripts/utils.sh"
 # shellcheck source=../src/init/scripts/journal_limit.sh
 . "${REPO_ROOT}/src/init/scripts/journal_limit.sh"
 
@@ -55,7 +57,7 @@ limitJournal "${config_dir}" >/dev/null
 
 # Removing the legacy file is a configuration change and must reload journald.
 legacy_file="${config_dir}/size.conf"
-printf '[Journal]\nSystemMaxUse=1G\n' >"${legacy_file}"
+printf '# Managed by linux-scripts\n[Journal]\nSystemMaxUse=1G\n' >"${legacy_file}"
 limitJournal "${config_dir}" >/dev/null
 [[ ! -e ${legacy_file} ]]
 grep -qxF 'reload-or-restart systemd-journald.service' "${systemctl_log}"

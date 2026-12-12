@@ -160,7 +160,9 @@ configureNetwork() {
 
     # Remove only files created by the superseded network modules.
     for legacy_conf in "${legacy_confs[@]}"; do
-        rm -f -- "${legacy_conf}"
+        if isManagedLegacyFile "${legacy_conf}"; then
+            rm -f -- "${legacy_conf}" || return
+        fi
     done
 
     printf 'Network configuration installed: %s\n' "${sysctl_conf}"

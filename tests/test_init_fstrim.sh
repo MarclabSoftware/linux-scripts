@@ -42,7 +42,7 @@ systemctl() {
 
 legacy_rule="${TEST_TMP}/etc/udev/rules.d/21-ssd_trim.rules"
 mkdir -p -- "${legacy_rule%/*}"
-printf 'legacy\n' >"${legacy_rule}"
+printf '# Managed by linux-scripts\nlegacy\n' >"${legacy_rule}"
 
 configureFstrim "${TEST_TMP}" >/dev/null
 

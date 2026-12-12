@@ -73,7 +73,7 @@ assignment_count="$(grep -c '^FIRMWARE_RELEASE_STATUS=' "${eeprom_defaults}")"
 grep -qxF 'OTHER_SETTING=1' "${eeprom_defaults}"
 grep -qxF -- '-a' "${TEST_TMP}/eeprom-command.log"
 eeprom_mode="$(stat -c '%a' -- "${eeprom_defaults}")"
-[[ ${eeprom_mode} == 644 ]]
+[[ ${eeprom_mode} == 600 ]]
 
 boot_config="${TEST_TMP}/boot/firmware/config.txt"
 mkdir -p -- "${boot_config%/*}"

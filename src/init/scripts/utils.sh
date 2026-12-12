@@ -53,7 +53,20 @@ validateDockerNetworkName() {
     fi
 }
 
-# Atomically install a mode-0644 configuration file from standard input.
+# Only an explicitly managed, regular legacy file may be retired.
+isManagedLegacyFile() {
+    local file="$1"
+    if [[ -f ${file} && ! -L ${file} ]] &&
+        grep -Fxq '# Managed by linux-scripts' -- "${file}"; then
+        return 0
+    fi
+    if [[ -e ${file} || -L ${file} ]]; then
+        printf 'Preserving unrecognized legacy file, check for conflicts: %s\n' "${file}" >&2
+    fi
+    return 1
+}
+
+# Install atomically, retaining any stricter read/write restrictions.
 # Refuse symbolic-link targets so a privileged provisioning run cannot be
 # redirected outside the intended configuration path.
 installConfigFile() {
@@ -64,7 +77,7 @@ installConfigFile() {
 
     local target="$1"
     local target_dir="${target%/*}"
-    local temporary
+    local temporary mode=0644
 
     [[ -n ${target_dir} ]] || target_dir="/"
     [[ ! -d ${target} ]] || {
@@ -81,15 +94,20 @@ installConfigFile() {
         install -d -m 0755 -- "${target_dir}" || return
     fi
 
+    if [[ -e ${target} ]]; then
+        [[ -f ${target} ]] || return 1
+        mode="$(stat -c %a -- "${target}")" || return
+        printf -v mode '%03o' "$((8#${mode} & 0644))"
+    fi
     temporary="$(mktemp -- "${target_dir}/.${target##*/}.XXXXXX")" || return
-    if ! cat >"${temporary}" || ! chmod 0644 -- "${temporary}"; then
+    if ! cat >"${temporary}" || ! chmod "${mode}" -- "${temporary}"; then
         rm -f -- "${temporary}"
         return 1
     fi
 
     if cmp -s -- "${temporary}" "${target}"; then
         rm -f -- "${temporary}"
-        chmod 0644 -- "${target}"
+        chmod "${mode}" -- "${target}"
     elif ! mv -f -- "${temporary}" "${target}"; then
         rm -f -- "${temporary}"
         return 1

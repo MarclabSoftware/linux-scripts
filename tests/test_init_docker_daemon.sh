@@ -71,12 +71,12 @@ configureDockerDaemon "${target}" >/dev/null
 grep -Fx '    "log-driver": "local",' "${target}" >/dev/null
 grep -Fx 'restart docker.service' "${SYSTEMCTL_LOG}" >/dev/null
 
-# The same validated policy repairs permissions without restarting Docker.
+# The same validated policy preserves stricter permissions without restarting Docker.
 : >"${SYSTEMCTL_LOG}"
 chmod 0600 -- "${target}"
 configureDockerDaemon "${target}" >/dev/null
 target_mode="$(stat -c %a -- "${target}")"
-[[ ! -s ${SYSTEMCTL_LOG} && ${target_mode} == 644 ]]
+[[ ! -s ${SYSTEMCTL_LOG} && ${target_mode} == 600 ]]
 
 # An inactive daemon remains inactive; activation belongs to init's service flags.
 DOCKER_ACTIVE=false

@@ -85,6 +85,8 @@ EOF
 
 ensureBashrcFragmentLoaded() {
     local bashrc="$1"
+    # HOME must expand in the login shell of the provisioned account.
+    # shellcheck disable=SC2016
     local include_line='. "${HOME}/.config/linux-scripts/bashrc"'
     local temporary
 
@@ -116,7 +118,7 @@ configureShellHome() {
     local owner="$2"
     local config_dir="${home_dir}/.config"
     local fragment_dir="${home_dir}/.config/linux-scripts"
-    local content owner_group
+    local content owner_group profile
 
     [[ ${home_dir} == /* && -d ${home_dir} && ! -L ${home_dir} ]] || {
         printf 'Shell home must be an absolute real directory: %s\n' \
@@ -133,22 +135,26 @@ configureShellHome() {
         install -d -m 0755 -- "${config_dir}" || return
         chown -- "${owner}:${owner_group}" "${config_dir}" || return
     fi
-    install -d -m 0755 -- "${fragment_dir}" || return
-    content="$(renderBashProfile)" || return
-    installConfigFile "${home_dir}/.bash_profile" <<<"${content}" || return
-    content="$(renderProfile)" || return
-    installConfigFile "${home_dir}/.profile" <<<"${content}" || return
-    content="$(renderInputrc)" || return
-    installConfigFile "${home_dir}/.inputrc" <<<"${content}" || return
+    [[ ! -L ${fragment_dir} ]] || return 1
+    if [[ ! -d ${fragment_dir} ]]; then
+        install -d -m 0755 -o "${owner}" -g "${owner_group}" -- "${fragment_dir}" || return
+    fi
+    for profile in .bash_profile .profile .inputrc; do
+        [[ ! -L "${home_dir}/${profile}" ]] || return 1
+        [[ ! -f "${home_dir}/${profile}" ]] || continue
+        case "${profile}" in
+            .bash_profile) content="$(renderBashProfile)" || return ;;
+            .profile) content="$(renderProfile)" || return ;;
+            .inputrc) content="$(renderInputrc)" || return ;;
+            *) return 1 ;;
+        esac
+        installConfigFile "${home_dir}/${profile}" <<<"${content}" || return
+        chown -h -- "${owner}:${owner_group}" "${home_dir}/${profile}" || return
+    done
     content="$(renderBashrcFragment)" || return
     installConfigFile "${fragment_dir}/bashrc" <<<"${content}" || return
     ensureBashrcFragmentLoaded "${home_dir}/.bashrc" || return
-    chown -R -- "${owner}:${owner_group}" \
-        "${home_dir}/.bash_profile" \
-        "${home_dir}/.profile" \
-        "${home_dir}/.inputrc" \
-        "${fragment_dir}" || return
-    chown -- "${owner}:${owner_group}" "${home_dir}/.bashrc"
+    chown -h -- "${owner}:${owner_group}" "${fragment_dir}/bashrc" "${home_dir}/.bashrc"
 }
 
 configureShellEnvironment() {

@@ -54,3 +54,11 @@ PATH="${fake_bin}:${PATH}" expect_failure installConfigFile "${TEST_TMP}/config"
 [[ ! -e "${TEST_TMP}/config" ]]
 
 printf 'init utility tests passed\n'
+
+# Only project-owned legacy entries are eligible for removal.
+printf 'vm.swappiness=42\n' >"${TEST_TMP}/local.conf"
+expect_failure isManagedLegacyFile "${TEST_TMP}/local.conf"
+printf '# Managed by linux-scripts\n' >"${TEST_TMP}/managed.conf"
+isManagedLegacyFile "${TEST_TMP}/managed.conf"
+ln -s "${TEST_TMP}/managed.conf" "${TEST_TMP}/link.conf"
+expect_failure isManagedLegacyFile "${TEST_TMP}/link.conf"

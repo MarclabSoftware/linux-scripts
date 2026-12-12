@@ -52,7 +52,7 @@ limitJournal() {
     fi
 
     # Remove only the drop-in written by older releases of this module.
-    if [[ -e ${legacy_conf_f} || -L ${legacy_conf_f} ]]; then
+    if isManagedLegacyFile "${legacy_conf_f}"; then
         rm -f -- "${legacy_conf_f}"
         configuration_changed=true
     fi

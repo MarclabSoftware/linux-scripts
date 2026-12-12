@@ -89,7 +89,7 @@ systemctl() {
 
 legacy_file="${TEST_TMP}/etc/sysctl.d/swappiness.conf"
 mkdir -p -- "${legacy_file%/*}"
-printf 'vm.swappiness=10\n' >"${legacy_file}"
+printf '# Managed by linux-scripts\nvm.swappiness=10\n' >"${legacy_file}"
 
 configureMemory "${TEST_TMP}" >/dev/null
 

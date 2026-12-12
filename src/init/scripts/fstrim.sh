@@ -73,7 +73,7 @@ configureFstrim() {
     fi
 
     # Remove only the rule produced by the superseded module.
-    if [[ -e ${legacy_rules_file} || -L ${legacy_rules_file} ]]; then
+    if isManagedLegacyFile "${legacy_rules_file}"; then
         rm -f -- "${legacy_rules_file}"
         rules_changed=true
     fi

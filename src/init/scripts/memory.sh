@@ -96,7 +96,9 @@ configureMemory() {
     fi
     printf '%s\n' "${sysctl_lines[@]}" |
         installConfigFile "${sysctl_conf}"
-    rm -f -- "${legacy_sysctl_conf}"
+    if isManagedLegacyFile "${legacy_sysctl_conf}"; then
+        rm -f -- "${legacy_sysctl_conf}" || return
+    fi
     sysctl --load="${sysctl_conf}"
 
     if [[ ${zram_enabled} == true ]]; then
