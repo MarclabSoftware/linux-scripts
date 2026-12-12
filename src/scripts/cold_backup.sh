@@ -12,6 +12,7 @@
 #   sudo COLD_BACKUP_ENV_FILE=/path/to/config.env ./cold_backup.sh
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 
 if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
     cat <<'HELP'
@@ -88,7 +89,7 @@ readonly REQUIRED_COMMANDS=(rsync findmnt blkid realpath mount umount sync flock
 # --stats: Give some file-transfer stats
 # --exclude: Skip Windows system folders
 DRY_RUN=false
-RSYNC_OPTS=(-rltDvh --info=progress2 --inplace --delete --modify-window=1 --numeric-ids --stats '--exclude=$RECYCLE.BIN' "--exclude=System Volume Information")
+RSYNC_OPTS=(-rltDvh --info=progress2 --inplace --delete --modify-window=1 --numeric-ids --stats --exclude=\$RECYCLE.BIN "--exclude=System Volume Information")
 
 # Tracks backup drives to unmount during cleanup
 MOUNT_POINTS_TO_UNMOUNT=()
@@ -173,8 +174,6 @@ check_dependencies() {
 ensure_mounted() {
     local uuid="${1}"
     local mount_point="${2}"
-    local mount_source
-    local mounted_uuid
 
     if findmnt --real -M "${mount_point}" >/dev/null; then
         log "INFO" "Drive (${uuid}) is already mounted at ${mount_point}."
@@ -189,6 +188,11 @@ ensure_mounted() {
         return 1
     fi
 
+    verify_mount_uuid "${mount_point}" "${uuid}"
+}
+
+verify_mount_uuid() {
+    local mount_point="$1" uuid="$2" mount_source mounted_uuid
     if ! mounted_uuid="$(findmnt --real -n -o UUID -M "${mount_point}")"; then
         log "ERROR" "Failed to read mounted filesystem info at ${mount_point}."
         return 1
@@ -257,7 +261,8 @@ run_rsync() {
     log "INFO" "    Target: ${dest}"
 
     local source_path source_mount
-    source_path="$(realpath -ms -- "${src}")" || return
+    # shellcheck disable=SC2310
+    source_path="$(backup_path "${src}")" || die "Unsafe backup source: ${src}"
     source_mount="$(realpath -ms -- "${SRC_DATA_MOUNT}")" || return
     if [[ ${source_path} == "${source_mount}" || ${source_path} == "${source_mount%/}/"* ]] &&
         ! findmnt --real -M "${SRC_DATA_MOUNT}" >/dev/null; then
@@ -268,11 +273,14 @@ run_rsync() {
         log "ERROR" "Source directory not found: ${src}"
         return 1
     fi
+    validate_backup_plan --mounted
+    check_backup_mount "${dest}" "$4" "$5"
     if [[ ${DRY_RUN} != true ]] && ! mkdir -p -- "${dest}"; then
         log "ERROR" "Failed to create destination directory: ${dest}"
         return 1
     fi
 
+    check_backup_mount "${dest}" "$4" "$5"
     if rsync "${RSYNC_OPTS[@]}" "${src}" "${dest}"; then
         log "INFO" ">>> Success: ${desc}"
     else
@@ -292,9 +300,9 @@ perform_nvme_backup() {
     # shellcheck disable=SC2310
     prepare_drive "${UUID_NVME}" "${MOUNT_NVME}" "NVMe" "🚀" || return
     # shellcheck disable=SC2310
-    run_rsync "${SRC_DATA_PARTIAL}" "${MOUNT_NVME}${DEST_NVME_BULK}" "NVMe: Bulk Data" || status=1
+    run_rsync "${SRC_DATA_PARTIAL}" "${MOUNT_NVME}${DEST_NVME_BULK}" "NVMe: Bulk Data" "${MOUNT_NVME}" "${UUID_NVME}" || status=1
     # shellcheck disable=SC2310
-    run_rsync "${SRC_HOME}" "${MOUNT_NVME}${DEST_NVME_HOME}" "NVMe: Home Data" || status=1
+    run_rsync "${SRC_HOME}" "${MOUNT_NVME}${DEST_NVME_HOME}" "NVMe: Home Data" "${MOUNT_NVME}" "${UUID_NVME}" || status=1
     return "${status}"
 }
 
@@ -304,15 +312,69 @@ perform_hdd_backup() {
     # shellcheck disable=SC2310
     prepare_drive "${UUID_HDD}" "${MOUNT_HDD}" "HDD" "🐢" || return
     # shellcheck disable=SC2310
-    run_rsync "${SRC_DATA_FULL}" "${MOUNT_HDD}${DEST_HDD_BULK}" "HDD: Bulk Data" || status=1
+    run_rsync "${SRC_DATA_FULL}" "${MOUNT_HDD}${DEST_HDD_BULK}" "HDD: Bulk Data" "${MOUNT_HDD}" "${UUID_HDD}" || status=1
     # shellcheck disable=SC2310
-    run_rsync "${SRC_HOME}" "${MOUNT_HDD}${DEST_HDD_HOME}" "HDD: Home Data" || status=1
+    run_rsync "${SRC_HOME}" "${MOUNT_HDD}${DEST_HDD_HOME}" "HDD: Home Data" "${MOUNT_HDD}" "${UUID_HDD}" || status=1
     return "${status}"
 }
 
 ###################
 # Main
 ###################
+
+# Reject symlink aliases, roots and overlapping mirrors before --delete.
+backup_path() {
+    local path=$1 canonical lexical
+    lexical=$(realpath -ms -- "${path}") || return
+    canonical=$(realpath -m -- "${path}") || return
+    [[ ${canonical} == "${lexical}" && ${canonical} != / ]] || return 1
+    printf '%s\n' "${canonical}"
+}
+
+validate_backup_plan() {
+    local target source path resolve=-ms
+    local -a destinations=() checked=()
+    # Resolve sources before copying. Preflight must not trigger automounts.
+    if [[ ${1:-} == --mounted ]]; then resolve=-m; fi
+    for path in "${SRC_HOME}" "${SRC_DATA_FULL}" "${SRC_DATA_PARTIAL}"; do
+        [[ -n ${path} ]] || continue
+        source=$(realpath "${resolve}" -- "${path}") || die "Cannot resolve ${path}"
+        [[ ${source} != / ]] || die "Unsafe backup source: ${path}"
+        checked+=("${source}")
+    done
+    if [[ -n ${UUID_NVME} ]]; then
+        destinations+=("${MOUNT_NVME}${DEST_NVME_BULK}" "${MOUNT_NVME}${DEST_NVME_HOME}")
+    fi
+    if [[ -n ${UUID_HDD} ]]; then
+        destinations+=("${MOUNT_HDD}${DEST_HDD_BULK}" "${MOUNT_HDD}${DEST_HDD_HOME}")
+    fi
+    # Compare all names, but only traverse the selected drive after mounting it.
+    # check_backup_mount rejects symlinks before mkdir and again before rsync.
+    for path in "${destinations[@]}"; do
+        target=$(realpath -ms -- "${path}") || die "Unsafe backup destination: ${path}"
+        for source in "${checked[@]}"; do
+            [[ ${source} != "${target}" && ${source} != "${target}/"* && ${target} != "${source}/"* ]] ||
+                die "Overlapping backup paths: ${source} and ${target}"
+        done
+        checked+=("${target}")
+    done
+}
+
+# Check the nearest existing parent even in dry-run mode. A nested mount or
+# missing drive must never redirect rsync to a different filesystem.
+check_backup_mount() {
+    local dest=$1 root=$2 uuid=$3 current actual
+    # shellcheck disable=SC2310
+    current=$(backup_path "${dest}") || die "Unsafe destination: ${dest}"
+    # shellcheck disable=SC2310
+    root=$(backup_path "${root}") || die "Unsafe backup mount"
+    [[ ${current} == "${root}/"* ]] || die "Destination is outside the drive"
+    while [[ ! -e ${current} && ${current} != "${root}" ]]; do current=${current%/*}; done
+    actual=$(findmnt --real -n -o TARGET -T "${current}") || die "Cannot verify destination mount"
+    [[ ${actual} == "${root}" ]] || die "Unexpected filesystem at ${current}"
+    # shellcheck disable=SC2310
+    verify_mount_uuid "${root}" "${uuid}" || die "Destination UUID changed"
+}
 
 validate_configuration() {
     local path
@@ -331,10 +393,14 @@ validate_configuration() {
             die "backup mount must name a dedicated mount point without dot segments"
     done
     for path in "${DEST_NVME_BULK}" "${DEST_NVME_HOME}" "${DEST_HDD_BULK}" "${DEST_HDD_HOME}"; do
-        [[ ${path} == /* && ${path} != *[$'\r\n']* &&
-            ${path} != *'/../'* && ${path} != */.. ]] ||
+        [[ ${path} == /* && ${path} != / && ${path} != *[$'\r\n']* && ${path} != *'//'* &&
+            ${path} != *'/./'* && ${path} != */. && ${path} != *'/../'* && ${path} != */.. ]] ||
             die "destination suffix must stay below its backup mount (absolute, no parent traversal)"
     done
+    if [[ -n ${UUID_NVME} && -n ${UUID_HDD} ]]; then
+        [[ ${UUID_NVME^^} != "${UUID_HDD^^}" && ${MOUNT_NVME} != "${MOUNT_HDD}" ]] ||
+            die "Backup drives must be distinct"
+    fi
     [[ -n ${UUID_NVME} || -n ${UUID_HDD} ]] ||
         die "configure at least one backup drive UUID"
     [[ -z ${UUID_NVME} || -n ${MOUNT_NVME} ]] ||
@@ -384,6 +450,7 @@ main() {
     done
 
     validate_configuration
+    validate_backup_plan
     [[ ${force_nvme} == false || -n ${UUID_NVME} ]] ||
         die "--force-nvme requires COLD_BACKUP_NVME_UUID"
     if [[ ${check_config} == true ]]; then

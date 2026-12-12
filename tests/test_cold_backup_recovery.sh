@@ -29,7 +29,7 @@ set -euo pipefail
 mount_point="" output=""
 while (($#)); do
     case "$1" in
-        -M) mount_point="$2"; shift ;;
+        -M | -T) mount_point="$2"; shift ;;
         -o) output="$2"; shift ;;
         *) ;;
     esac
@@ -40,7 +40,9 @@ if [[ "${mount_point}" == "${COLD_TEST_ROOT}/source" ]]; then
 else
     [[ "${COLD_FAIL_TARGET:-false}" != true ]] || exit 1
 fi
-if [[ "${output}" == UUID ]]; then
+if [[ "${output}" == TARGET ]]; then
+    printf '%s\n' "$mount_point"
+elif [[ "${output}" == UUID ]]; then
     printf '%s-test\n' "${mount_point##*/}"
 fi
 EOF
@@ -96,6 +98,16 @@ if COLD_FAIL_TARGET=true "${REPO_ROOT}/src/scripts/cold_backup.sh" --dry-run >"$
     exit 1
 fi
 grep -Fq 'no mount was attempted' "${TEST_TMP}/unmounted.output"
+[[ ! -e "${TEST_TMP}/rsync.calls" && ! -e "${TEST_TMP}/mutations.calls" ]]
+
+# The lexical preflight must not weaken checks on the active destination.
+mkdir "${TEST_TMP}/nvme"
+ln -s -- "${TEST_TMP}/home" "${TEST_TMP}/nvme/data"
+if "${REPO_ROOT}/src/scripts/cold_backup.sh" --dry-run >"${TEST_TMP}/alias.output" 2>&1; then
+    printf 'dry-run accepted a symlink destination\n' >&2
+    exit 1
+fi
+grep -Fq 'Unsafe destination' "${TEST_TMP}/alias.output"
 [[ ! -e "${TEST_TMP}/rsync.calls" && ! -e "${TEST_TMP}/mutations.calls" ]]
 
 # Failed unmount is a failed run; cleanup still attempts the remaining drive.

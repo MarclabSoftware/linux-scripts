@@ -18,11 +18,26 @@ COLD_BACKUP_HOME_SOURCE=/home/test-user/data
 EOF
 chmod 0600 "${TEST_TMP}/cold_backup.env"
 
-COLD_BACKUP_ENV_FILE="${TEST_TMP}/cold_backup.env" \
+# Looking below an autofs mount can spin up a disk or wait for an absent one.
+# The configuration check can normalize names without resolving any symlinks.
+mkdir "${TEST_TMP}/bin"
+cat >"${TEST_TMP}/bin/realpath" <<'EOF'
+#!/usr/bin/env bash
+[[ $1 == -ms ]] || exit 42
+exec "${REALPATH_BIN}" "$@"
+EOF
+chmod 0700 "${TEST_TMP}/bin/realpath"
+REALPATH_BIN=$(command -v realpath)
+export REALPATH_BIN
+PATH="${TEST_TMP}/bin:${PATH}" COLD_BACKUP_ENV_FILE="${TEST_TMP}/cold_backup.env" \
     "${REPO_ROOT}/src/scripts/cold_backup.sh" --check-config |
     grep -Fx 'cold_backup configuration is valid' >/dev/null
 
 for assignment in \
+    'COLD_BACKUP_NVME_BULK_DESTINATION=/' \
+    'COLD_BACKUP_NVME_BULK_DESTINATION=/home/' \
+    'COLD_BACKUP_NVME_HOME_DESTINATION=/data/child' \
+    'COLD_BACKUP_HOME_SOURCE=/mnt/test-backup/other/../data/subtree' \
     'COLD_BACKUP_NVME_MOUNT=/' \
     'COLD_BACKUP_NVME_MOUNT=relative' \
     'COLD_BACKUP_NVME_MOUNT=/mnt/../' \

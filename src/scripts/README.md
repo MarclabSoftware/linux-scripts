@@ -81,6 +81,9 @@ abort before package updates. Spaces are literal parts of a path; shell quotes,
 globs and tar options are not interpreted. Only a complete archive is renamed
 from `.part` to its final owner-only `.tar.gz` name.
 
+`cold_backup.sh --check-config` compares normalized paths without accessing
+the configured drives or triggering automounts. The copy and preview modes
+check the actual paths, links, mounts and UUIDs on the selected drive.
 `cold_backup.sh --dry-run` uses rsync's preview with no mount, unmount, lock,
 directory creation or sync. Source and destination filesystems must already be
 mounted. Real runs validate the source mount before `--delete`; one failed drive
@@ -93,6 +96,10 @@ firmware or systemd-boot. It has no unattended or dry-run mode. Swap files are
 excluded from copying, retained when valid or recreated on the destination;
 swap partitions are not recreated. A live file-level clone is not automatically
 application-consistent. Failed unmounts remain visible for operator recovery.
+
+Before mirroring, ensure all destination trees are disjoint from one another
+and from the sources. The backup verifies the actual mount and UUID again
+before copying.
 
 Vaultwarden restore acquires receiver and standby locks, stages beside the real
 data directory, and checks container startup and health before committing.
