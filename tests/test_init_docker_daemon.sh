@@ -3,6 +3,7 @@
 # Exercise Docker daemon configuration without touching the host daemon.
 
 set -euo pipefail
+shopt -s inherit_errexit
 
 # shellcheck source=tests/init_fixture.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"

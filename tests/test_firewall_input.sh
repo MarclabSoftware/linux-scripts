@@ -4,6 +4,7 @@
 # disposable network namespaces. Never load these rules into the host firewall.
 # shellcheck disable=SC2154,SC2034,SC2329
 set -Eeuo pipefail
+shopt -s inherit_errexit
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
 FIREWALL_SCRIPT="${IP_BLOCKER_TEST_SCRIPT:-${REPO_ROOT}/src/scripts/ip_blocker.sh}"

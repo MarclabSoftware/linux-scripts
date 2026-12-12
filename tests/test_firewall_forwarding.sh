@@ -108,7 +108,7 @@ GEOBLOCK_IPV6=true
 printf '198.18.0.0/24\n' >"${IP_RANGE_FILE_V4}"
 printf '2001:db8::/32\n' >"${IP_RANGE_FILE_V6}"
 apply_rules_nftables >/dev/null
-nft list flowtable inet ip_blocker f | grep -Fq dkr0
+nft list flowtable inet ip_blocker f | grep -F dkr0 >/dev/null
 nft -j list chain inet ip_blocker FORWARD | jq -e '.nftables[] | select(.chain.name == "FORWARD") | .chain.prio == 10' >/dev/null
 # No custom NAT remains in the filter table, even with old empty settings.
 nft -j list table inet ip_blocker | jq -e '[.nftables[] | .chain? | select(.type == "nat")] | length == 0' >/dev/null

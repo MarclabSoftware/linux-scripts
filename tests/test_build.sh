@@ -202,8 +202,8 @@ dispatch_checksum="${dispatch_checksum%% *}"
 )
 dispatch_call_count="$(wc -l <"${dispatch_log}")"
 [[ ${dispatch_call_count} == 2 ]]
-sed -n '1p' "${dispatch_log}" | grep -qE '/init\.sh --preflight$'
-sed -n '2p' "${dispatch_log}" | grep -qE '/init\.sh$'
+sed -n '1p' "${dispatch_log}" | grep -E '/init\.sh --preflight$' >/dev/null
+sed -n '2p' "${dispatch_log}" | grep -E '/init\.sh$' >/dev/null
 assert_directory_empty "${runtime_dir}"
 
 # A failing preflight must prevent the provisioning invocation.

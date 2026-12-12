@@ -67,7 +67,7 @@ if openssl verify -purpose sslserver -CAfile "${ca_cert}" "${client_cert}" >/dev
 fi
 
 for certificate in "${ca_cert}" "${client_cert}"; do
-    openssl x509 -in "${certificate}" -noout -text | grep -Fq 'Public-Key: (4096 bit)'
+    openssl x509 -in "${certificate}" -noout -text | grep -F 'Public-Key: (4096 bit)' >/dev/null
 done
 
 openssl pkcs12 \
@@ -100,7 +100,7 @@ if command -v certutil >/dev/null 2>&1 && command -v pk12util >/dev/null 2>&1; t
         -w "${client_password_file}" >/dev/null
     certutil -d "sql:${nss_dir}" -L -n shared-client >/dev/null
     certutil -d "sql:${nss_dir}" -L -n 'Private mTLS Root CA' >/dev/null
-    certutil -d "sql:${nss_dir}" -K 2>/dev/null | grep -Fq shared-client
+    certutil -d "sql:${nss_dir}" -K 2>/dev/null | grep -F shared-client >/dev/null
     ca_trust=$(certutil -d "sql:${nss_dir}" -L |
         awk '/^Private mTLS Root CA[[:space:]]/ { print $NF }')
     [[ ${ca_trust} == ',,' ]]

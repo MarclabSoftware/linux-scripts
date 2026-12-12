@@ -5,6 +5,7 @@
 # shellcheck source-path=SCRIPTDIR
 
 set -euo pipefail
+shopt -s inherit_errexit
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
