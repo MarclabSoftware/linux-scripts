@@ -7,6 +7,7 @@
 # certificate remains the TLS server identity. Never copy the CA key to a server.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -114,8 +115,9 @@ prepare_output_root() {
     local requested=$1
     local resolved
 
-    mkdir -p -- "${requested}"
-    resolved=$(cd -- "${requested}" && pwd -P)
+    mkdir -p -- "${requested}" || die "cannot create output directory"
+    resolved=$(cd -- "${requested}" && pwd -P) || die "cannot resolve output directory"
+    [[ -n ${resolved} && ${resolved} != / ]] || die "unsafe output directory"
     require_private_path "${resolved}" "output directory"
     printf '%s\n' "${resolved}"
 }
@@ -196,7 +198,7 @@ init_ca() {
     openssl verify -x509_strict -check_ss_sig -CAfile "${stage}/ca.crt.pem" \
         "${stage}/ca.crt.pem" >/dev/null
 
-    mv -- "${stage}" "${ca_dir}"
+    mv -T -- "${stage}" "${ca_dir}"
     stage=
     print_result 'CA' "${ca_dir}" "${ca_dir}/ca.crt.pem"
 }
@@ -300,7 +302,7 @@ EOF
     rm -- "${stage}/client.csr.pem" "${ext_file}"
     chmod 0600 -- "${stage}/client.key.pem" "${stage}/${name}.p12"
     chmod 0644 -- "${stage}/client.crt.pem"
-    mv -- "${stage}" "${target}"
+    mv -T -- "${stage}" "${target}"
     stage=
     print_result 'client identity' "${target}" "${target}/client.crt.pem"
 }
@@ -318,7 +320,7 @@ case ${1:-} in
 esac
 
 [[ $# -eq 1 ]] || die 'requires OUTPUT_DIR'
-for command_name in chmod mkdir mktemp mv openssl pwd rm stat; do
+for command_name in flock chmod mkdir mktemp mv openssl pwd rm stat; do
     require_command "${command_name}"
 done
 case $(openssl version) in
@@ -327,5 +329,7 @@ case $(openssl version) in
 esac
 
 output_root=$(prepare_output_root "$1")
+exec 9<"${output_root}"
+flock -n 9 || die "another certificate operation is running"
 [[ -e ${output_root}/ca ]] || init_ca "${output_root}"
 issue_client "${output_root}"

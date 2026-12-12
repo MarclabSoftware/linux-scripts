@@ -141,6 +141,9 @@ previous_key=${ech_dir}/${ECH_IDENTIFIER}-previous.ech
 api=https://api.cloudflare.com/client/v4
 pending_marker=${ech_dir}/.npmplus_ech_cloudflare.pending
 
+exec 9>"${ech_dir}/.npmplus_ech_cloudflare.lock"
+flock -n 9 || die "another ECH publication is already running"
+
 [ ! -e "${pending_marker}" ] ||
     die "an earlier publication needs recovery; inspect ${pending_marker} before another rotation"
 
@@ -158,9 +161,6 @@ jq -e '
     (.current | length == 0)
 ' "${config_ids}" >/dev/null ||
     die "invalid ECH state; run this script through the NPMplus ECH scheduler"
-
-exec 9>"${ech_dir}/.npmplus_ech_cloudflare.lock"
-flock -n 9 || die "another ECH publication is already running"
 
 [ ! -e "${previous_key}" ] ||
     die "unexpected previous key; NPMplus did not prepare the ECH directory"
@@ -199,6 +199,7 @@ committed=false
 publication_uncertain=false
 pending_key=
 pending_ids=
+marker_tmp=
 previous_dns_value=${ECH_SVC_PARAMS}
 
 rollback_rotation() {
@@ -237,6 +238,7 @@ finish() {
             exit 1
         fi
     fi
+    [ -z "${marker_tmp}" ] || rm -f -- "${marker_tmp}" || status=1
     rm -f -- "${pending_marker}" || status=1
     [ -z "${rollback_ids}" ] || rm -f -- "${rollback_ids}" || status=1
     [ -z "${rollback_key}" ] || rm -f -- "${rollback_key}" || status=1
@@ -432,14 +434,17 @@ pending_ids=$(mktemp "${ech_dir}/.npmplus_ech_cloudflare.next-ids.XXXXXX") ||
     die "cannot create the new-state recovery copy"
 cp -p -- "${current_key}" "${pending_key}" || die "cannot preserve the new key"
 cp -p -- "${config_ids}" "${pending_ids}" || die "cannot preserve the new config IDs"
+marker_tmp=$(mktemp "${pending_marker}.XXXXXX") || die "cannot stage recovery marker"
 jq -n --arg endpoint "${endpoint}" --arg old_value "${previous_dns_value}" --arg new_value "${dns_value}" \
     --arg old_key "${rollback_key}" --arg old_ids "${rollback_ids}" \
     --arg new_key "${pending_key}" --arg new_ids "${pending_ids}" \
     '{endpoint: $endpoint, previous_value: $old_value, new_value: $new_value,
       previous_key_file: $old_key, previous_ids_file: $old_ids,
-      new_key_file: $new_key, new_ids_file: $new_ids}' >"${pending_marker}" ||
+      new_key_file: $new_key, new_ids_file: $new_ids}' >"${marker_tmp}" ||
     die "cannot write ECH recovery state"
 
+mv -f -- "${marker_tmp}" "${pending_marker}" || die "cannot publish recovery state"
+marker_tmp=
 publication_uncertain=true
 # This helper returns errors explicitly to the enclosing decision.
 # shellcheck disable=SC2310

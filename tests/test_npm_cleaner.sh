@@ -19,7 +19,9 @@ for version in 1 2 3; do
         : >"${archive_dir}/${component}${version}.pem"
     done
 done
-ln -s -- "../../archive/example.invalid/privkey3.pem" "${live_dir}/privkey.pem"
+for component in cert chain fullchain privkey; do
+    ln -s -- "../../archive/example.invalid/${component}3.pem" "${live_dir}/${component}.pem"
+done
 
 env_file="${TEST_TMP}/npm_cleaner.env"
 cat >"${env_file}" <<EOF
@@ -35,6 +37,10 @@ NPM_CLEANER_ENV_FILE="${env_file}" "${REPO_ROOT}/src/scripts/npm_cleaner.sh"
 [[ -e "${archive_dir}/privkey1.pem" ]]
 
 sed -i 's/NPM_CLEANER_DRY_RUN=1/NPM_CLEANER_DRY_RUN=0/' "${env_file}"
+ln -sfn -- "../../archive/example.invalid/cert1.pem" "${live_dir}/cert.pem"
+NPM_CLEANER_ENV_FILE="${env_file}" "${REPO_ROOT}/src/scripts/npm_cleaner.sh"
+[[ -f ${archive_dir}/cert1.pem && -f ${archive_dir}/privkey1.pem ]]
+ln -sfn -- "../../archive/example.invalid/cert3.pem" "${live_dir}/cert.pem"
 NPM_CLEANER_ENV_FILE="${env_file}" "${REPO_ROOT}/src/scripts/npm_cleaner.sh"
 [[ ! -e "${archive_dir}/privkey1.pem" ]]
 [[ -e "${archive_dir}/privkey2.pem" && -e "${archive_dir}/privkey3.pem" ]]

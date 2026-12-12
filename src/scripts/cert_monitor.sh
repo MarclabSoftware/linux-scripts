@@ -34,6 +34,7 @@ output_name=
 # The currently unpublished temporary PFX is tracked globally so signal and
 # error exits can remove it without touching the last known-good output.
 active_temp=
+watch_pid=
 
 log() {
     local level=${1}
@@ -246,6 +247,10 @@ acquire_lock() {
 }
 
 cleanup() {
+    if [[ -n ${watch_pid} ]]; then
+        kill "${watch_pid}" 2>/dev/null || true
+        wait "${watch_pid}" 2>/dev/null || true
+    fi
     if [[ -n ${active_temp} ]]; then
         rm -f -- "${active_temp}"
     fi
@@ -254,7 +259,7 @@ cleanup() {
 convert_certificate() {
     local passout=pass:
 
-    active_temp=$(mktemp "${output_dir}/.${output_name}.XXXXXX")
+    active_temp=$(mktemp "${output_dir}/.${output_name}.XXXXXX") || return
     if [[ -n ${password_file} ]]; then
         passout=file:${password_file}
     fi
@@ -283,7 +288,7 @@ convert_certificate() {
 
     # mktemp creates the file beside the destination, so rename(2) publishes it
     # atomically on the same filesystem.
-    if ! mv -f -- "${active_temp}" "${output_file}"; then
+    if ! mv -fT -- "${active_temp}" "${output_file}"; then
         log "ERROR" "failed to publish PFX: ${output_file}"
         rm -f -- "${active_temp}"
         active_temp=
@@ -302,42 +307,46 @@ notify_ready() {
 }
 
 monitor_source() {
-    local changed_file
+    local event ready=false attempt watch_fd
+    log INFO "Watching certificate directory: ${source_dir}"
 
-    log "INFO" "Watching certificate directory: ${source_dir}"
-
-    # A continuous watch avoids missing events while conversion is running.
-    # Multiple renewal events may intentionally cause a second harmless
-    # conversion; correctness is preferred over a fragile debounce mechanism.
-    inotifywait \
-        --monitor \
-        --quiet \
-        --event attrib \
-        --event close_write \
-        --event create \
-        --event delete \
-        --event moved_from \
-        --event moved_to \
-        --format '%f' \
-        -- "${source_dir}" |
-        while IFS= read -r changed_file; do
-            case ${changed_file} in
-                fullchain.pem | privkey.pem)
-                    log "INFO" "Detected certificate update: ${changed_file}"
-                    sleep "${settle_seconds}"
-
-                    # Conversion failure is non-fatal while monitoring: the
-                    # last known-good PFX remains published and a later event can
-                    # retry the conversion.
-                    # shellcheck disable=SC2310
-                    if ! convert_certificate; then
-                        log "WARN" "PFX update failed; keeping the previous output"
-                    fi
-                    ;;
-                *) ;;
-            esac
+    # Synchronize with inotify before the first read. Events during conversion
+    # are queued on the descriptor and reconciled as one renewal burst.
+    # Startup is acknowledged below. EOF or timeout fails the service.
+    # shellcheck disable=SC2312
+    exec {watch_fd}< <(LC_ALL=C exec inotifywait --monitor \
+        --event attrib,close_write,create,delete,moved_from,moved_to \
+        --format 'file:%f' -- "${source_dir}" 2>&1)
+    watch_pid=$!
+    while IFS= read -r -t 15 event <&"${watch_fd}"; do
+        if [[ ${event} == 'Watches established.' ]]; then
+            ready=true
+            break
+        fi
+    done
+    [[ ${ready} == true ]] || die "Could not establish certificate watch"
+    convert_certificate
+    notify_ready
+    while IFS= read -r event <&"${watch_fd}"; do
+        case ${event} in
+            file:fullchain.pem | file:privkey.pem) ;;
+            *) continue ;;
+        esac
+        if ((10#${settle_seconds} > 0)); then
+            local deadline=$((SECONDS + 3 * 10#${settle_seconds}))
+            while ((SECONDS < deadline)) && IFS= read -r -t "${settle_seconds}" event <&"${watch_fd}"; do :; done
+        fi
+        for attempt in 1 2 3; do
+            # A half-renewed certificate pair may become valid on retry.
+            # shellcheck disable=SC2310
+            if convert_certificate; then break; fi
+            if ((attempt < 3)); then
+                sleep "${settle_seconds}"
+            else
+                log WARN "PFX update failed. Keeping the previous output"
+            fi
         done
-
+    done
     die "certificate filesystem monitor stopped unexpectedly"
 }
 
@@ -351,11 +360,8 @@ main() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    log "INFO" "Creating the initial PFX"
-    convert_certificate
-    notify_ready
-
     if [[ ${run_once} == true ]]; then
+        convert_certificate
         log "INFO" "One-shot conversion completed"
         return 0
     fi

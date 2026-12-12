@@ -36,4 +36,24 @@ output_permissions=$(stat -c '%a' "${output_file}")
 [[ ${output_permissions} == 600 ]]
 openssl pkcs12 -in "${output_file}" -noout -passin pass: >/dev/null
 
+# Observe a real inotify event after the initial reconciliation.
+command -v inotifywait >/dev/null || exit 77
+watch_log=${temp_dir}/watch.log
+"${monitor}" --source-dir "${source_dir}" --output "${output_file}" --settle-seconds 0 >"${watch_log}" 2>&1 &
+watch_pid=$!
+trap 'kill "${watch_pid}" 2>/dev/null || true; wait "${watch_pid}" 2>/dev/null || true; rm -rf -- "${temp_dir}"' EXIT
+for expected in 1 2; do
+    if ((expected == 2)); then touch -- "${source_dir}/fullchain.pem"; fi
+    for ((attempt = 0; attempt < 100; attempt++)); do
+        updates=$(grep -cF 'PFX updated successfully' "${watch_log}" || true)
+        ((updates >= expected)) && break
+        kill -0 "${watch_pid}" || {
+            cat "${watch_log}"
+            exit 1
+        }
+        sleep 0.05
+    done
+    ((updates >= expected))
+done
+openssl pkcs12 -in "${output_file}" -noout -passin pass: >/dev/null
 printf 'cert_monitor integration test passed\n'

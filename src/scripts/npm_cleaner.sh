@@ -8,6 +8,7 @@
 # Manager. Deletion is disabled by default.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
@@ -90,6 +91,17 @@ certificate_version() {
     fi
 }
 
+# Certbot publishes four links. Never prune through an incomplete, foreign
+# or changing lineage, including while a renewal is switching generations.
+check_live_lineage() {
+    local live=$1 archive=$2 version=$3 component target
+    for component in cert chain fullchain privkey; do
+        [[ -L ${live}/${component}.pem ]] || return 1
+        target=$(readlink -e -- "${live}/${component}.pem") || return
+        [[ -f ${target} && ${target} == "${archive}/${component}${version}.pem" ]] || return 1
+    done
+}
+
 clean_certificate_archive() {
     local live_key="$1"
     local current_target
@@ -107,7 +119,15 @@ clean_certificate_archive() {
         die "unexpected Certbot archive filename: ${current_target}"
     minimum_version=$((current_version - KEEP_OLD_VERSIONS))
     ((minimum_version > 0)) || return 0
-    archive_directory="${current_target%/*}"
+    local live_dir="${live_key%/*}" base
+    base=$(realpath -e -- "${LETSENCRYPT_DIR}") || die "cannot resolve Certbot root"
+    archive_directory="${base}/archive/${live_dir##*/}"
+    # A non-zero result means a partial renewal: skip the entire lineage.
+    # shellcheck disable=SC2310
+    if ! check_live_lineage "${live_dir}" "${archive_directory}" "${current_version}"; then
+        log WARN "Skipping inconsistent certificate lineage: ${live_dir}"
+        return 0
+    fi
     scan_file="$(mktemp "${WORK_DIR}/archive.XXXXXX")"
     find "${archive_directory}" -maxdepth 1 -type f -name '*.pem' -print0 \
         >"${scan_file}" || die "cannot scan certificate archive: ${archive_directory}"
@@ -116,6 +136,9 @@ clean_certificate_archive() {
         archive_version="$(certificate_version "${archive_file}")"
         [[ ${archive_version} != "-1" ]] || continue
         if ((archive_version < minimum_version)); then
+            # shellcheck disable=SC2310
+            check_live_lineage "${live_dir}" "${archive_directory}" "${current_version}" ||
+                die "certificate lineage changed during cleanup"
             remove_file "${archive_file}"
         fi
     done <"${scan_file}"
@@ -158,6 +181,7 @@ validate_non_negative_integer NPM_CLEANER_KEEP_KEYS_DAYS "${KEEP_KEYS_DAYS}"
 
 case "${1:-}" in
     --check-config)
+        (($# == 1)) || die "unexpected arguments"
         [[ -d ${LETSENCRYPT_DIR} ]] ||
             die "Let's Encrypt directory does not exist: ${LETSENCRYPT_DIR}"
         printf 'npm_cleaner configuration is valid\n'
