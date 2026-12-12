@@ -28,6 +28,8 @@ grep -Fx '    "fixed-cidr-v6": "2001:db8:1::/64"' \
 CONFIG_DOCKER_EXPERIMENTAL=false
 expect_failure validateDockerDaemonConfiguration
 CONFIG_DOCKER_EXPERIMENTAL=true
+CONFIG_DOCKER_FIXED_CIDR_V6="bad/64"
+expect_failure validateDockerDaemonConfiguration
 CONFIG_DOCKER_FIXED_CIDR_V6="2001:db8::/129"
 expect_failure validateDockerDaemonConfiguration
 CONFIG_DOCKER_FIXED_CIDR_V6="2001:db8:1::/64"

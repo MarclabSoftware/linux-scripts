@@ -53,6 +53,13 @@ export DOCKER_NETWORK_NAME=test_bridge \
     DOCKER_NETWORK_ENABLE_IPV6=1 \
     DOCKER_NETWORK_IPV6_SUBNET=fd00:30::/64 \
     DOCKER_NETWORK_IPV6_GATEWAY=fd00:30::1
+for invalid in DOCKER_NETWORK_NAME=-bad DOCKER_NETWORK_IPV4_GATEWAY=172.31.0.1 \
+    DOCKER_NETWORK_IPV6_SUBNET=bad/64 DOCKER_NETWORK_IPV4_SUBNET=fd00::/64; do
+    if env "${invalid}" "${REPO_ROOT}/src/scripts/docker_network.sh" --check-config 2>/dev/null; then
+        exit 1
+    fi
+done
+[[ ! -e ${DOCKER_CALL_LOG} ]]
 "${REPO_ROOT}/src/scripts/docker_network.sh"
 
 grep -F 'network inspect --format ' "${DOCKER_CALL_LOG}" >/dev/null

@@ -58,6 +58,17 @@ grep -Fx 'info --format {{.ServerVersion}}' "${docker_log}" >/dev/null
 grep -Fx "compose --file ${compose_file} up --detach" \
     "${docker_log}" >/dev/null
 
+CONFIG_INIT_DOCKER_LOGIN=true
+CONFIG_USER=fixture
+sudo() {
+    [[ $1 == -H && $2 == -u && $3 == fixture && $4 == -- ]] || return 1
+    shift 4
+    printf '%s\n' "$*" >>"${TEST_TMP}/user-client"
+    HOME="${TEST_TMP}/fixture" "$@"
+}
+startDockerCompose >/dev/null
+grep -Fx "docker compose --file ${compose_file} up --detach" "${TEST_TMP}/user-client" >/dev/null
+
 CONFIG_DOCKER_COMPOSE_FILE_PATH="compose.yaml"
 expect_failure validateDockerComposeConfiguration
 

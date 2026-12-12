@@ -58,10 +58,10 @@ readonly ENABLE_IPV6="${DOCKER_NETWORK_ENABLE_IPV6:-0}"
 readonly IPV6_SUBNET="${DOCKER_NETWORK_IPV6_SUBNET:-}"
 readonly IPV6_GATEWAY="${DOCKER_NETWORK_IPV6_GATEWAY:-}"
 
-[[ -n ${NETWORK_NAME} && ${NETWORK_NAME} != *[[:space:]]* ]] ||
-    die "DOCKER_NETWORK_NAME must be non-empty and contain no whitespace"
-[[ -n ${NETWORK_DRIVER} && ${NETWORK_DRIVER} != *[[:space:]]* ]] ||
-    die "DOCKER_NETWORK_DRIVER must be non-empty and contain no whitespace"
+[[ ${NETWORK_NAME} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] ||
+    die "invalid DOCKER_NETWORK_NAME"
+[[ ${NETWORK_DRIVER} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] ||
+    die "invalid DOCKER_NETWORK_DRIVER"
 [[ ${ENABLE_IPV6} == "0" || ${ENABLE_IPV6} == "1" ]] ||
     die "DOCKER_NETWORK_ENABLE_IPV6 must be 0 or 1"
 [[ -z ${IPV4_GATEWAY} || -n ${IPV4_SUBNET} ]] ||
@@ -71,6 +71,32 @@ readonly IPV6_GATEWAY="${DOCKER_NETWORK_IPV6_GATEWAY:-}"
 [[ ${ENABLE_IPV6} == "1" ||
     (-z ${IPV6_SUBNET} && -z ${IPV6_GATEWAY}) ]] ||
     die "IPv6 IPAM values require DOCKER_NETWORK_ENABLE_IPV6=1"
+
+if [[ -n "${IPV4_SUBNET}${IPV6_SUBNET}" ]]; then
+    python3 -I - "${IPV4_SUBNET}" "${IPV4_GATEWAY}" "${IPV6_SUBNET}" "${IPV6_GATEWAY}" <<'PY'
+import ipaddress
+import sys
+
+for family, subnet, gateway in ((4, *sys.argv[1:3]), (6, *sys.argv[3:5])):
+    if not subnet:
+        continue
+    try:
+        network = ipaddress.ip_network(subnet)
+        if network.version != family or "/" not in subnet or "%" in subnet:
+            raise ValueError("invalid CIDR or address family")
+        if not gateway:
+            continue
+        address = ipaddress.ip_address(gateway)
+        if address not in network or "%" in gateway:
+            raise ValueError("gateway outside subnet")
+        if family == 4 and network.num_addresses > 2 and address in (
+            network.network_address, network.broadcast_address
+        ):
+            raise ValueError("gateway is a network or broadcast address")
+    except ValueError as error:
+        sys.exit(f"Invalid Docker IPv{family} configuration: {error}")
+PY
+fi
 
 case "${1:-}" in
     --check-config)

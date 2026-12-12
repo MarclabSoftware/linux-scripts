@@ -20,7 +20,7 @@ validateDockerComposeConfiguration() {
 
 startDockerCompose() {
     local compose_file
-    local -a compose_command
+    local -a compose_command client=(docker)
 
     validateDockerComposeConfiguration || return
     checkCommand docker || return
@@ -31,22 +31,26 @@ startDockerCompose() {
         return 1
     }
 
-    docker compose version >/dev/null || {
+    # Use the same Docker client identity as dockerLogin for private pulls.
+    if [[ ${CONFIG_INIT_DOCKER_LOGIN:-false} == true ]]; then
+        client=(sudo -H -u "${CONFIG_USER:?}" -- docker)
+    fi
+    "${client[@]}" compose version >/dev/null || {
         printf 'Docker Compose plugin is not available\n' >&2
         return 1
     }
-    compose_command=(docker compose --file "${compose_file}")
+    compose_command=("${client[@]}" compose --file "${compose_file}")
     "${compose_command[@]}" config --quiet || {
         printf 'Docker Compose configuration is invalid: %s\n' \
             "${compose_file}" >&2
         return 1
     }
-    docker info --format '{{.ServerVersion}}' >/dev/null || {
+    "${client[@]}" info --format '{{.ServerVersion}}' >/dev/null || {
         printf 'Docker daemon is not available\n' >&2
         return 1
     }
 
     printf '\nStarting Docker Compose project from %s\n' "${compose_file}"
-    "${compose_command[@]}" up --detach
+    "${compose_command[@]}" up --detach || return
     printf 'Docker Compose project started\n'
 }

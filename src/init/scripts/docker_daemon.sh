@@ -8,7 +8,7 @@
 # Configuration and helpers are injected by init.sh.
 
 validateDockerDaemonConfiguration() {
-    local prefix prefix_length
+    local prefix
 
     case "${CONFIG_DOCKER_EXPERIMENTAL:-}" in
         true | false) ;;
@@ -46,16 +46,19 @@ validateDockerDaemonConfiguration() {
         printf 'CONFIG_DOCKER_FIXED_CIDR_V6 requires CONFIG_DOCKER_IPV6=true\n' >&2
         return 1
     fi
-    [[ -z ${prefix} ]] || [[ ${prefix} =~ ^[0-9A-Fa-f:]+/([0-9]{1,3})$ ]] || {
-        printf 'CONFIG_DOCKER_FIXED_CIDR_V6 must be empty or an IPv6 CIDR\n' >&2
-        return 1
-    }
     if [[ -n ${prefix} ]]; then
-        prefix_length="${BASH_REMATCH[1]}"
-        ((10#${prefix_length} <= 128)) || {
-            printf 'CONFIG_DOCKER_FIXED_CIDR_V6 prefix length must not exceed 128\n' >&2
-            return 1
-        }
+        python3 -I - "${prefix}" <<'PY' || return
+import ipaddress
+import sys
+
+try:
+    prefix = sys.argv[1]
+    if "/" not in prefix or "%" in prefix:
+        raise ValueError("expected an IPv6 CIDR")
+    ipaddress.IPv6Network(prefix)
+except ValueError as error:
+    sys.exit(f"Invalid CONFIG_DOCKER_FIXED_CIDR_V6: {error}")
+PY
     fi
 }
 

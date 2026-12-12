@@ -41,7 +41,7 @@ Docker access grants substantial control over the host even without UID 0.
 | `mtls_certificates.sh` | OpenSSL 3.x or 4.x | Normal user; password files and private output directory; one shared client identity |
 | `npm_cleaner.sh` | findutils | Certificate tree reader for preview, writer for deletion; `.env` |
 | `npmplus_ech_cloudflare.sh` | POSIX shell, curl, jq, OpenSSL, flock | NPMplus ECH hook; API token in an owner-only `.env` |
-| `docker_network.sh` | Docker CLI/daemon | Docker access; `.env`; verifies explicitly requested driver, IPv6 and IPAM settings |
+| `docker_network.sh` | Docker CLI/daemon, Python 3 for IPAM | Docker access; `.env`; verifies explicitly requested driver, IPv6 and IPAM settings |
 | `geo_ip_downloader.sh` | curl, AWK, Python 3, flock; md5sum for RIPE | List directory writer; optional `.env`; invoked by `ip_blocker.sh` |
 | `ip_blocker.sh` | iprange 2.0+ with IPv6/directory/filelist features; native nftables with raw payload sets; curl, Python 3, flock, sha256sum | Root; downloader beside it, firewall `.env` and configured list trees |
 | `ethtool_optimizations.sh` | ethtool | Root or appropriate network capability; `.env` |
