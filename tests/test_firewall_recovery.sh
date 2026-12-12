@@ -7,6 +7,7 @@
 # Exercise downloads, DNS caching, IPv6 policy and native nftables recovery without networking.
 # Test doubles are called by the sourced scripts.
 set -Eeuo pipefail
+shopt -s inherit_errexit
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPO_ROOT
 TEST_TMP="$(mktemp -d)"
@@ -14,7 +15,8 @@ readonly TEST_TMP
 trap 'rm -rf -- "${TEST_TMP}"' EXIT
 export IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent
 
-for mode in index_partial index_markup list_partial no_cache; do
+# The only enabled family cannot disappear while the source stays "fresh".
+for mode in index_partial index_markup list_partial wrong_family no_cache; do
     (
         IP_BLOCKER_LIST_DIR="${TEST_TMP}/${mode}"
         # shellcheck source=src/scripts/ip_blocker.sh
@@ -52,6 +54,10 @@ for mode in index_partial index_markup list_partial no_cache; do
                 esac
             else
                 [[ ${url} == "${source_url}" ]] || return 99
+                if [[ ${mode} == wrong_family ]]; then
+                    printf '2001:db8::1\n' >"${output}"
+                    return
+                fi
                 printf '198.51.100.9\n' >"${output}"
                 [[ ${mode} != list_partial && ${mode} != no_cache ]] || return 18
             fi
@@ -64,7 +70,7 @@ for mode in index_partial index_markup list_partial no_cache; do
         fi
         grep -qxF "${source_url}" "${BLOCK_LIST_FILE_NAME}"
         case "${mode}" in
-            list_partial) grep -qxF 192.0.2.1 "${BLOCK_LIST_DIR}/${key}" ;;
+            list_partial | wrong_family) grep -qxF 192.0.2.1 "${BLOCK_LIST_DIR}/${key}" ;;
             no_cache) [[ ! -e "${BLOCK_LIST_DIR}/${key}" ]] ;;
             *) grep -qxF 198.51.100.9 "${BLOCK_LIST_DIR}/${key}" ;;
         esac
@@ -194,15 +200,17 @@ done
         printf '%s\n' "${entry}" >"${TEST_TMP}/dangerous"
         # shellcheck disable=SC2310
         if validate_generated_list_file "${TEST_TMP}/dangerous"; then exit 1; else status=$?; fi
-        [[ ${status} == 2 ]]
+        [[ ${status} == 11 ]] # Rejected catch-all, distinct from an awk error.
     done
     # Correct syntax in the wrong address family cannot replace a valid cache.
     printf '192.0.2.0/24\n' >"${TEST_TMP}/wrong-family"
     # shellcheck disable=SC2310
-    if validate_generated_list_file "${TEST_TMP}/wrong-family" v6; then exit 1; fi
+    if validate_generated_list_file "${TEST_TMP}/wrong-family" v6; then exit 1; else status=$?; fi
+    [[ ${status} == 10 ]]
     printf '2001:db8::/32\n' >"${TEST_TMP}/wrong-family"
     # shellcheck disable=SC2310
-    if validate_generated_list_file "${TEST_TMP}/wrong-family" v4; then exit 1; fi
+    if validate_generated_list_file "${TEST_TMP}/wrong-family" v4; then exit 1; else status=$?; fi
+    [[ ${status} == 10 ]]
 )
 
 (

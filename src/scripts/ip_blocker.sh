@@ -13,6 +13,7 @@
 #
 # Run --help for options or --check-config for a non-mutating configuration check.
 set -Eeuo pipefail
+shopt -s inherit_errexit
 
 print_usage() {
     cat <<'HELP'
@@ -57,6 +58,7 @@ declare -r DEFAULT_COUNTRIES="${IP_BLOCKER_COUNTRIES:-}"
 declare -r COUNTRY_IPS_DOWNLOADER="${SCRIPT_DIR}/geo_ip_downloader.sh"
 # Directory structure
 declare -r IP_LIST_DIR="${IP_BLOCKER_LIST_DIR:-${SCRIPT_DIR}/lists}"
+declare -r POLICY_DIR="${IP_BLOCKER_POLICY_DIR:-${IP_LIST_DIR}}"
 declare -r GENERATED_ALLOW_ROOT_DIR="${IP_LIST_DIR}/allow/generated"
 declare -r ALLOW_LIST_DIR_V4="${GENERATED_ALLOW_ROOT_DIR}/v4"
 declare -r ALLOW_LIST_DIR_V6="${GENERATED_ALLOW_ROOT_DIR}/v6"
@@ -66,12 +68,12 @@ declare -r ALLOW_SOURCE_DIR_V6="${ALLOW_SOURCE_ROOT_DIR}/v6"
 declare -r ALLOW_DOMAIN_ROOT_DIR="${IP_LIST_DIR}/allow/domains"
 declare -r ALLOW_DOMAIN_DIR_V4="${ALLOW_DOMAIN_ROOT_DIR}/v4"
 declare -r ALLOW_DOMAIN_DIR_V6="${ALLOW_DOMAIN_ROOT_DIR}/v6"
-declare -r MANUAL_ALLOW_ROOT_DIR="${IP_LIST_DIR}/allow/manual"
+declare -r MANUAL_ALLOW_ROOT_DIR="${POLICY_DIR}/allow/manual"
 declare -r MANUAL_ALLOW_LIST_DIR_V4="${MANUAL_ALLOW_ROOT_DIR}/v4"
 declare -r MANUAL_ALLOW_LIST_DIR_V6="${MANUAL_ALLOW_ROOT_DIR}/v6"
 declare -r MANUAL_ALLOW_SOURCES_FILE="${MANUAL_ALLOW_ROOT_DIR}/sources.txt"
 declare -r MANUAL_ALLOW_DOMAINS_FILE="${MANUAL_ALLOW_ROOT_DIR}/domains.txt"
-declare -r LEGACY_MANUAL_ALLOW_SOURCES_FILE="${IP_LIST_DIR}/manual_allowlist.txt"
+declare -r LEGACY_MANUAL_ALLOW_SOURCES_FILE="${POLICY_DIR}/manual_allowlist.txt"
 declare -r BLOCK_SOURCE_ROOT_DIR="${IP_LIST_DIR}/block/sources"
 declare -r BLOCK_LIST_DIR="${BLOCK_SOURCE_ROOT_DIR}/raw"
 declare -r BLOCK_LIST_DIR_V4="${BLOCK_SOURCE_ROOT_DIR}/v4"
@@ -79,7 +81,7 @@ declare -r BLOCK_LIST_DIR_V6="${BLOCK_SOURCE_ROOT_DIR}/v6"
 declare -r BLOCK_DOMAIN_ROOT_DIR="${IP_LIST_DIR}/block/domains"
 declare -r BLOCK_DOMAIN_DIR_V4="${BLOCK_DOMAIN_ROOT_DIR}/v4"
 declare -r BLOCK_DOMAIN_DIR_V6="${BLOCK_DOMAIN_ROOT_DIR}/v6"
-declare -r MANUAL_BLOCK_ROOT_DIR="${IP_LIST_DIR}/block/manual"
+declare -r MANUAL_BLOCK_ROOT_DIR="${POLICY_DIR}/block/manual"
 declare -r MANUAL_BLOCK_LIST_DIR_V4="${MANUAL_BLOCK_ROOT_DIR}/v4"
 declare -r MANUAL_BLOCK_LIST_DIR_V6="${MANUAL_BLOCK_ROOT_DIR}/v6"
 declare -r MANUAL_BLOCK_DOMAINS_FILE="${MANUAL_BLOCK_ROOT_DIR}/domains.txt"
@@ -89,7 +91,7 @@ declare -r BLOCK_LIST_URL="https://raw.githubusercontent.com/Adamm00/IPSet_ASUS/
 declare -r BLOCK_LIST_FILE_NAME="${BLOCK_LIST_DIR}/.index"
 declare -r LEGACY_BLOCK_LIST_INDEX="${BLOCK_SOURCE_ROOT_DIR}/index.txt"
 declare -r MANUAL_BLOCK_SOURCES_FILE="${MANUAL_BLOCK_ROOT_DIR}/sources.txt"
-declare -r LEGACY_MANUAL_BLOCK_SOURCES_FILE="${IP_LIST_DIR}/manual_blocklist.txt"
+declare -r LEGACY_MANUAL_BLOCK_SOURCES_FILE="${POLICY_DIR}/manual_blocklist.txt"
 # Firewall object names are configurable to support parallel/migrated policies.
 declare -r NFT_TABLE_NAME="${IP_BLOCKER_NFT_TABLE_NAME:-ip_blocker}"
 # Names scoped to our nftables table
@@ -98,7 +100,6 @@ declare -r ALLOW_LIST_NAME_V6="allowlist_v6"
 # Geo-IP Provider settings
 # Default provider if -p is not used
 declare -r DEFAULT_PROVIDER="${IP_BLOCKER_PROVIDER:-ipdeny}"
-declare -ra ALLOWED_PROVIDERS=(ipdeny ripe nirsoft)
 # Stable directory containing the flock file; never unlink a live lock inode.
 declare -r LOCK_DIR="${IP_BLOCKER_LOCK_DIR:-/run/ip_blocker.lock}"
 # RFC 1918 private IPv4 ranges plus the unspecified address used by DHCP/BOOTP
@@ -129,7 +130,7 @@ declare TEMP_DIR=""
 declare IP_RANGE_FILE_V4=""
 declare IP_RANGE_FILE_V6=""
 
-declare -ra REQUIRED_COMMANDS=(nft curl iprange awk stat cksum wc sha256sum python3)
+declare -ra REQUIRED_COMMANDS=(nft curl iprange awk stat cksum wc sha256sum python3 flock)
 declare URL_PARSE_HOST=""
 declare URL_PARSE_PORT=""
 
@@ -246,8 +247,8 @@ parse_arguments() {
         *) die "IP_BLOCKER_GEOBLOCK_IPV6 must be 0, 1, true or false" ;;
     esac
 
-    [[ ${IP_LIST_DIR} == /* && ${LOCK_DIR} == /* ]] ||
-        die "list and lock directories must be absolute paths"
+    [[ ${IP_LIST_DIR} == /* && ${LOCK_DIR} == /* && ${POLICY_DIR} == /* ]] ||
+        die "list, policy and lock directories must be absolute paths"
     [[ ${NFT_TABLE_NAME} =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
         die "IP_BLOCKER_NFT_TABLE_NAME is not a valid nftables identifier"
     [[ -z ${IP_BLOCKER_NAT_INTERFACES:-} ]] ||
@@ -268,42 +269,14 @@ parse_arguments() {
     SSH_PORT=$((10#${SSH_PORT}))
     ((SSH_PORT >= 1 && SSH_PORT <= 65535)) ||
         die "SSH port must be a number between 1 and 65535"
-    # Normalize: strip any trailing separators the user may have left (e.g. "ipdeny:IT;")
     ALLOWED_COUNTRIES="${ALLOWED_COUNTRIES//[[:space:]]/}"
-    ALLOWED_COUNTRIES="${ALLOWED_COUNTRIES%%;}"
-    ALLOWED_COUNTRIES="${ALLOWED_COUNTRIES%%,}"
-
-    # Validate country codes and every provider in advanced syntax.
-    if [[ ${ALLOWED_COUNTRIES} == *":"* ]]; then
-        # Advanced syntax (e.g., "ripe:IT,FR;ipdeny:CN")
-        local adv_regex='^[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*(;[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*)*$'
-        if [[ ! ${ALLOWED_COUNTRIES} =~ ${adv_regex} ]]; then
-            die "Invalid advanced country syntax. Use format like 'provider:C1,C2;provider2:C3'"
-        fi
-
-        local group provider
-        local -a provider_groups
-        IFS=';' read -r -a provider_groups <<<"${ALLOWED_COUNTRIES}"
-        for group in "${provider_groups[@]}"; do
-            provider="${group%%:*}"
-            provider="${provider,,}"
-            [[ " ${ALLOWED_PROVIDERS[*]} " == *" ${provider} "* ]] ||
-                die "Invalid provider '${provider}'. Allowed: ${ALLOWED_PROVIDERS[*]}"
-            [[ ${provider} != nirsoft || ${GEOBLOCK_IPV6} == false ]] ||
-                die "Provider 'nirsoft' is IPv4-only; disable IPv6 filtering or select another provider."
-        done
-    else
-        # Simple syntax (e.g., "IT,FR,DE")
-        if [[ ! ${ALLOWED_COUNTRIES} =~ ^[A-Za-z]{2}(,[A-Za-z]{2})*$ ]]; then
-            die "Country codes must be 2-letter ISO codes, comma-separated (e.g., IT,FR,DE)"
-        fi
-
-        [[ " ${ALLOWED_PROVIDERS[*]} " == *" ${GEO_IP_PROVIDER} "* ]] ||
-            die "Invalid provider '${GEO_IP_PROVIDER}'. Allowed: ${ALLOWED_PROVIDERS[*]}"
-        [[ ${GEO_IP_PROVIDER} != nirsoft || ${GEOBLOCK_IPV6} == false ]] ||
-            die "Provider 'nirsoft' is IPv4-only; disable IPv6 filtering or select another provider."
-        log "INFO" "Using Geo-IP provider: ${GEO_IP_PROVIDER}"
+    ALLOWED_COUNTRIES="${ALLOWED_COUNTRIES%;}"
+    local selection="${ALLOWED_COUNTRIES}"
+    if [[ ${selection} != *:* ]]; then
+        selection="${GEO_IP_PROVIDER}:${selection}"
     fi
+    validate_country_selection "${selection}" "${GEOBLOCK_IPV6}"
+    validate_firewall_options
 }
 
 ###################
@@ -333,9 +306,17 @@ check_installed_commands() {
     fi
 }
 
-# The readable URL prefix plus checksum gives a stable per-source cache key.
+# Never expose URL credentials, paths or query strings in cache names or logs.
 blocklist_cache_name_from_url() {
     local url="$1"
+    if [[ ${2:-} != legacy ]]; then
+        local digest
+        digest=$(printf '%s' "${url}" | sha256sum) || return
+        printf 'feed_%s\n' "${digest%% *}"
+        return
+    fi
+
+    # Read a pre-migration cache only when the new key is absent.
     local scheme="${url%%:*}"
     local normalized="${url#*://}"
     local checksum=""
@@ -355,22 +336,33 @@ blocklist_cache_name_from_url() {
     fi
 
     if ! cksum_output=$(printf '%s' "${url}" | cksum); then
-        die "Failed to derive stable cache key for blocklist URL: ${url}"
+        die "Failed to derive stable cache key for blocklist URL"
     fi
     checksum="${cksum_output%% *}"
 
     printf '%s\n' "${scheme}_${normalized:-list}_${checksum}"
 }
 
-# A remote index must contain at least one complete HTTP(S) source URL.
+# One URL policy for the remote index, user-maintained files and legacy lists.
+validate_source_url() {
+    local pattern='^https?://[^/?#[:space:]]+[^[:space:]]*$'
+    [[ $1 =~ ${pattern} ]] || return 1
+    [[ $1 == https:* || ($2 == block && ${IP_BLOCKER_ALLOW_HTTP_BLOCKLISTS:-false} == true) ]]
+}
+
+# An unusable fresh index must leave the previous validated index available.
 blocklist_index_is_valid() {
-    [[ -s $1 ]] || return 1
-    awk '
-        { sub(/\r$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); if ($0 ~ /^(#|$)/) next }
-        /^https?:\/\/[^[:space:]]+$/ { found = 1; next }
-        { invalid = 1 }
-        END { exit (!found || invalid) }
-    ' "$1"
+    local line found=false
+    [[ -s $1 && -f $1 && ! -L $1 ]] || return 1
+    while IFS= read -r line || [[ -n ${line} ]]; do
+        line="${line#"${line%%[![:space:]]*}"}"
+        line="${line%"${line##*[![:space:]]}"}"
+        [[ -z ${line} || ${line} == \#* ]] && continue
+        # shellcheck disable=SC2310
+        validate_source_url "${line}" block || return 1
+        found=true
+    done <"$1" || return
+    [[ ${found} == true ]]
 }
 
 # Helper to expand interface wildcards (e.g. "eth0 br-*")
@@ -438,6 +430,28 @@ expand_interfaces() {
 # List Generation
 ###################
 
+# Collect canonical and legacy files in priority order, retaining the last
+# line even when an editor omitted its newline. Validation precedes download.
+read_source_urls() {
+    local -n result="$1"
+    shift
+    local source_file line
+    for source_file in "$@"; do
+        [[ -e ${source_file} || -L ${source_file} ]] || continue
+        [[ -f ${source_file} && -r ${source_file} ]] || die "Unreadable source list: ${source_file}"
+        if [[ ${source_file} == "${LEGACY_MANUAL_ALLOW_SOURCES_FILE}" ||
+            ${source_file} == "${LEGACY_MANUAL_BLOCK_SOURCES_FILE}" ]]; then
+            log WARN "Legacy source list detected: ${source_file}"
+        fi
+        while IFS= read -r line || [[ -n ${line} ]]; do
+            line="${line#"${line%%[![:space:]]*}"}"
+            line="${line%"${line##*[![:space:]]}"}"
+            [[ -z ${line} || ${line} == \#* ]] && continue
+            result+=("${line}")
+        done <"${source_file}" || die "Cannot open source list"
+    done
+}
+
 # Download and process blocklists
 # Download and cache helpers return status used for fallback selection.
 # Helper statuses select a fallback or propagate an explicit read/write failure.
@@ -463,7 +477,7 @@ download_blocklists() {
     local cached_index="${BLOCK_LIST_FILE_NAME}"
     [[ -e ${cached_index} ]] || cached_index="${LEGACY_BLOCK_LIST_INDEX}"
     # shellcheck disable=SC2310
-    if ! curl -fsSL "${index_resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${BLOCK_LIST_URL}" -o "${staged_index}" ||
+    if ! curl -q -fsL "${FIREWALL_CURL[@]}" "${index_resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${BLOCK_LIST_URL}" -o "${staged_index}" ||
         ! blocklist_index_is_valid "${staged_index}"; then
         # shellcheck disable=SC2310
         if ! blocklist_index_is_valid "${cached_index}"; then
@@ -474,38 +488,10 @@ download_blocklists() {
         cp -- "${cached_index}" "${staged_index}" || return
     fi
 
-    while IFS= read -r line || [[ -n ${line} ]]; do
-        line="${line%$'\r'}"
-        line="${line#"${line%%[![:space:]]*}"}"
-        line="${line%"${line##*[![:space:]]}"}"
-        [[ -z ${line} || ${line:0:1} == "#" ]] && continue
-        urls+=("${line}")
-    done <"${staged_index}"
-
-    # 2. Parse additional manual blocklist sources (canonical path first).
-    if [[ -f ${MANUAL_BLOCK_SOURCES_FILE} ]]; then
-        log "INFO" "Adding manual blocklist sources from ${MANUAL_BLOCK_SOURCES_FILE}"
-        while IFS= read -r line || [[ -n ${line} ]]; do
-            line="${line%$'\r'}"
-            line="${line#"${line%%[![:space:]]*}"}"
-            line="${line%"${line##*[![:space:]]}"}"
-            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
-            urls+=("${line}")
-        done <"${MANUAL_BLOCK_SOURCES_FILE}"
-    fi
-
-    if [[ -f ${LEGACY_MANUAL_BLOCK_SOURCES_FILE} ]]; then
-        log "WARN" "Legacy manual blocklist source file detected: ${LEGACY_MANUAL_BLOCK_SOURCES_FILE}. Prefer ${MANUAL_BLOCK_SOURCES_FILE}."
-        while IFS= read -r line || [[ -n ${line} ]]; do
-            line="${line%$'\r'}"
-            line="${line#"${line%%[![:space:]]*}"}"
-            line="${line%"${line##*[![:space:]]}"}"
-            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
-            urls+=("${line}")
-        done <"${LEGACY_MANUAL_BLOCK_SOURCES_FILE}"
-    fi
+    read_source_urls urls "${staged_index}" "${MANUAL_BLOCK_SOURCES_FILE}" "${LEGACY_MANUAL_BLOCK_SOURCES_FILE}"
 
     for url in "${urls[@]}"; do
+        validate_source_url "${url}" block || die "Invalid block source. HTTPS is required unless explicitly overridden"
         cache_name=$(blocklist_cache_name_from_url "${url}") || return
         if [[ -n ${scheduled_files[${cache_name}]:-} ]]; then
             [[ ${scheduled_files[${cache_name}]} == "${url}" ]] || die "Blocklist cache key collision"
@@ -528,7 +514,7 @@ download_blocklists() {
     local generation="${workspace}/generation"
     local staging_dir="${generation}/raw" v4_dir="${generation}/v4" v6_dir="${generation}/v6"
     local parser_version
-    parser_version=$(declare -f split_ip_families_from_file file_has_markup_header | sha256sum) || return
+    parser_version=$({ declare -f split_ip_families_from_file file_has_markup_header && printf '%s' "${FIREWALL_IP_AWK}"; } | sha256sum) || return
     parser_version="${GEOBLOCK_IPV6} ${parser_version%% *}"
     local status_dir="${workspace}/status"
     mkdir -p -- "${staging_dir}" "${v4_dir}" "${v6_dir}" "${status_dir}" "${staging_dir}/.digests" || return
@@ -561,6 +547,14 @@ download_blocklists() {
         return 1
     fi
 
+    # Do not publish a generation that silently removes the last active family.
+    local -a current4=("${v4_dir}"/*.v4) previous4=("${BLOCK_LIST_DIR_V4}"/*.v4)
+    local -a current6=("${v6_dir}"/*.v6) previous6=("${BLOCK_LIST_DIR_V6}"/*.v6)
+    if [[ (! -s ${current4[0]:-} && -s ${previous4[0]:-}) ||
+        (${GEOBLOCK_IPV6} == true && ! -s ${current6[0]:-} && -s ${previous6[0]:-}) ]]; then
+        log ERROR "Blocklist family disappeared. Previous cache retained."
+        return 1
+    fi
     if ((oldest_cache > 0)); then
         printf -v now '%(%s)T' -1
         cache_age=$((now - oldest_cache))
@@ -574,23 +568,41 @@ download_blocklists() {
 
 prepare_blocklist_source() {
     local url="$1" key="$2" raw="$3/$2" v4="$4/$2.v4" v6="$5/$2.v6" status="$6"
-    local parser_version="$7"
-    local -a opts=()
+    local parser_version="$7" old_key="$2"
+    local -a opts=() protocols=()
+    if [[ ! -e ${BLOCK_LIST_DIR}/${old_key} ]]; then
+        # shellcheck disable=SC2310
+        old_key=$(blocklist_cache_name_from_url "${url}" legacy) || return
+    fi
+    if [[ ${url} == http:* && ${IP_BLOCKER_ALLOW_HTTP_BLOCKLISTS:-false} == true ]]; then
+        protocols=(--proto '=http,https' --proto-redir '=http,https')
+    fi
     build_resolve_options_for_url "${url}" opts
     # shellcheck disable=SC2310
-    if curl -fsSL "${opts[@]}" -o "${raw}" --connect-timeout 15 --max-time 90 "${url}" &&
-        prepare_blocklist_derivatives "${raw}" "${v4}" "${v6}" "${parser_version}"; then
+    if curl -q -fsL "${FIREWALL_CURL[@]}" "${protocols[@]}" "${opts[@]}" -o "${raw}" --connect-timeout 15 --max-time 90 "${url}" &&
+        prepare_blocklist_derivatives "${raw}" "${v4}" "${v6}" "${parser_version}" &&
+        block_coverage_ok "${old_key}" "${v4}" "${v6}"; then
         touch -- "${status}/${key}.fresh"
         return
     fi
-    # The parser appends: discard partial outputs before trying the exact cache.
+    # Discard partial output before retrying with the exact previous raw feed.
     rm -f -- "${raw}" "${v4}" "${v6}" || return
-    [[ -s "${BLOCK_LIST_DIR}/${key}" ]] || return 1
-    cp --preserve=timestamps -- "${BLOCK_LIST_DIR}/${key}" "${raw}" || return
+    [[ -s ${BLOCK_LIST_DIR}/${old_key} && ! -L ${BLOCK_LIST_DIR}/${old_key} ]] || return 1
+    cp --preserve=timestamps -- "${BLOCK_LIST_DIR}/${old_key}" "${raw}" || return
     # The parser reports validation and output errors through its exit status.
     # shellcheck disable=SC2310
     prepare_blocklist_derivatives "${raw}" "${v4}" "${v6}" "${parser_version}" || return
+    # shellcheck disable=SC2310
+    block_coverage_ok "${old_key}" "${v4}" "${v6}" || return
     touch -- "${status}/${key}.cached"
+}
+
+# A single-family feed is fine. A previously active family must not disappear.
+block_coverage_ok() {
+    local previous=$1 v4=$2 v6=$3
+    [[ -s ${v4} || (${GEOBLOCK_IPV6} == true && -s ${v6}) ]] || return 1
+    [[ -s ${v4} || ! -s ${BLOCK_LIST_DIR_V4}/${previous}.v4 ]] || return 1
+    [[ ${GEOBLOCK_IPV6} != true || -s ${v6} || ! -s ${BLOCK_LIST_DIR_V6}/${previous}.v6 ]]
 }
 
 # Hash contents through stdin so filenames never enter a digest or manifest.
@@ -659,75 +671,7 @@ split_ip_families_from_file() {
         return 1
     fi
 
-    LC_ALL=C awk -v out_v4="${out_v4}" -v out_v6="${out_v6}" -v want_v6="${want_v6}" '
-        function is_valid_cidr(prefix, maxbits) {
-            return (prefix ~ /^[0-9]+$/ && prefix + 0 >= 0 && prefix + 0 <= maxbits)
-        }
-        function is_valid_ipv4(addr, parts, count, i, host) {
-            host = addr
-            if (addr ~ /\//) {
-                count = split(addr, parts, "/")
-                if (count != 2 || !is_valid_cidr(parts[2], 32)) return 0
-                host = parts[1]
-            }
-            count = split(host, parts, ".")
-            if (count != 4) return 0
-            for (i = 1; i <= 4; i++) {
-                if (parts[i] !~ /^[0-9]+$/ || parts[i] + 0 > 255) return 0
-            }
-            return 1
-        }
-        function decimal_ipv4(addr, parts, octets, count, result) {
-            count = split(addr, parts, "/")
-            split(parts[1], octets, ".")
-            result = sprintf("%d.%d.%d.%d", octets[1] + 0, octets[2] + 0,
-                             octets[3] + 0, octets[4] + 0)
-            return result (count == 2 ? "/" (parts[2] + 0) : "")
-        }
-        function is_valid_hex_group(group) {
-            return (group ~ /^[0-9A-Fa-f]+$/ && length(group) <= 4)
-        }
-        function validate_ipv6_sequence(seq, groups, count, i, width) {
-            if (seq == "") return 0
-            count = split(seq, groups, ":")
-            width = 0
-            for (i = 1; i <= count; i++) {
-                if (groups[i] ~ /\./) {
-                    if (i != count || groups[i] ~ /\// || !is_valid_ipv4(groups[i])) return -1
-                    width += 2
-                    continue
-                }
-                if (!is_valid_hex_group(groups[i])) return -1
-                width++
-            }
-            return width
-        }
-        function is_valid_ipv6(addr, parts, host, tmp, halves, left_width, right_width, total_width) {
-            host = addr
-            if (addr ~ /\//) {
-                if (split(addr, parts, "/") != 2 || !is_valid_cidr(parts[2], 128)) return 0
-                host = parts[1]
-            }
-            if (host !~ /:/ || host ~ /:::/) return 0
-            if (host == "::") return 1
-            if (host ~ /^:[^:]/ || host ~ /[^:]:$/) return 0
-
-            tmp = host
-            if (gsub(/::/, "@", tmp) > 1) return 0
-
-            if (index(host, "::")) {
-                split(host, halves, /::/)
-                if (index(halves[1], ".")) return 0
-                left_width = validate_ipv6_sequence(halves[1])
-                right_width = validate_ipv6_sequence(halves[2])
-                if (left_width < 0 || right_width < 0) return 0
-                total_width = left_width + right_width
-                return (total_width < 8)
-            }
-
-            total_width = validate_ipv6_sequence(host)
-            return (total_width == 8)
-        }
+    LC_ALL=C awk -v out_v4="${out_v4}" -v out_v6="${out_v6}" -v want_v6="${want_v6}" "${FIREWALL_IP_AWK}"'
         # Compare 128-bit endpoints as fixed-width hex strings (portable AWK has
         # no 128-bit integer). Convert a dotted IPv4 tail into two hextets.
         function ipv6_key(addr, n, groups, octets, halves, left, right, gap) {
@@ -756,10 +700,6 @@ split_ip_families_from_file() {
             match(addr, /[^:]+$/)
             pos = RSTART
             return substr(addr, 1, pos-1) decimal_ipv4(substr(addr, pos))
-        }
-        function ipv4_to_int(addr, octets) {
-            split(addr, octets, ".")
-            return (((octets[1] * 256 + octets[2]) * 256 + octets[3]) * 256 + octets[4])
         }
         function is_valid_ipv4_range(addr_range, parts, start_ip, end_ip) {
             if (split(addr_range, parts, /[[:space:]]*-[[:space:]]*/) != 2) return 0
@@ -807,9 +747,31 @@ split_ip_families_from_file() {
             if (wrote4 && close(out_v4) != 0) exit 1
             if (wrote6 && (out_v4 != out_v6 || !wrote4) && close(out_v6) != 0) exit 1
             if (malformed) printf "Skipped %d malformed address row(s) in %s\n", malformed, FILENAME > "/dev/stderr"
-            exit (valid == 0)
+            exit (valid == 0 || (!wrote4 && !wrote6))
         }
     ' "${input_file}"
+}
+
+# Validate both fresh and cached canonical lists. Aggregation catches even
+# multi-line equivalents of a default route, e.g. two complementary /1s.
+safe_remote_allow() {
+    local file=$1 family=$2
+    [[ ! -L ${file} ]] || return 1
+    [[ -e ${file} ]] || return 0
+    [[ -s ${file} && -f ${file} ]] || return 1
+    LC_ALL=C awk -v family="${family}" "${FIREWALL_IP_AWK}"'
+        {
+            n = split($0, parts, / - /)
+            if (n < 1 || n > 2 || (n == 2 && index($0, "/"))) exit 1
+            for (i=1; i<=n; i++) {
+                if (family == 4 && (!is_valid_ipv4(parts[i]) || decimal_ipv4(parts[i]) != parts[i])) exit 1
+                if (family == 6 && !is_valid_ipv6(parts[i])) exit 1
+            }
+        }
+    ' "${file}" || return 1
+    if [[ ${IP_BLOCKER_ALLOW_REMOTE_DEFAULT:-false} != true ]]; then
+        iprange "-${family}" "${file}" | awk '/\/0$/ {bad=1} END {exit (bad || !NR)}' || return 1
+    fi
 }
 
 # Per-source parsing failures are handled without aborting other sources.
@@ -826,27 +788,7 @@ download_manual_allow_sources() {
 
     mkdir -p "${staging_v4}" "${staging_v6}" || die "Failed to prepare allowlist source staging directories."
 
-    if [[ -f ${MANUAL_ALLOW_SOURCES_FILE} ]]; then
-        log "INFO" "Loading remote allowlist sources from ${MANUAL_ALLOW_SOURCES_FILE}"
-        while IFS= read -r line || [[ -n ${line} ]]; do
-            line="${line%$'\r'}"
-            line="${line#"${line%%[![:space:]]*}"}"
-            line="${line%"${line##*[![:space:]]}"}"
-            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
-            urls+=("${line}")
-        done <"${MANUAL_ALLOW_SOURCES_FILE}"
-    fi
-
-    if [[ -f ${LEGACY_MANUAL_ALLOW_SOURCES_FILE} ]]; then
-        log "WARN" "Legacy manual allowlist source file detected: ${LEGACY_MANUAL_ALLOW_SOURCES_FILE}. Prefer ${MANUAL_ALLOW_SOURCES_FILE}."
-        while IFS= read -r line || [[ -n ${line} ]]; do
-            line="${line%$'\r'}"
-            line="${line#"${line%%[![:space:]]*}"}"
-            line="${line%"${line##*[![:space:]]}"}"
-            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
-            urls+=("${line}")
-        done <"${LEGACY_MANUAL_ALLOW_SOURCES_FILE}"
-    fi
+    read_source_urls urls "${MANUAL_ALLOW_SOURCES_FILE}" "${LEGACY_MANUAL_ALLOW_SOURCES_FILE}"
 
     if [[ ${#urls[@]} -eq 0 ]]; then
         log "INFO" "No remote allowlist sources configured."
@@ -857,7 +799,10 @@ download_manual_allow_sources() {
     fi
 
     for url in "${urls[@]}"; do
-        cache_name=$(blocklist_cache_name_from_url "${url}")
+        # shellcheck disable=SC2310
+        validate_source_url "${url}" allow || die "Invalid allow source. HTTPS is required"
+        # shellcheck disable=SC2310
+        cache_name=$(blocklist_cache_name_from_url "${url}") || die "Cannot compute cache key"
         if [[ -n ${scheduled_files[${cache_name}]:-} ]]; then
             [[ ${scheduled_files[${cache_name}]} == "${url}" ]] || die "Allowlist cache key collision"
             continue
@@ -871,13 +816,16 @@ download_manual_allow_sources() {
         local -a resolve_opts=()
         build_resolve_options_for_url "${url}" resolve_opts
 
-        if curl -fsSL "${resolve_opts[@]}" -o "${temp_file}" --connect-timeout 15 --max-time 90 "${url}" 2>/dev/null; then
+        if curl -q -fsL "${FIREWALL_CURL[@]}" "${resolve_opts[@]}" -o "${temp_file}" --connect-timeout 15 --max-time 90 "${url}" 2>/dev/null; then
             # shellcheck disable=SC2310
             if split_ip_families_from_file "${temp_file}" "${staging_v4}/${cache_name}.v4" "${staging_v6}/${cache_name}.v6"; then
-                if [[ -s "${staging_v4}/${cache_name}.v4" || -s "${staging_v6}/${cache_name}.v6" ]]; then
+                if safe_remote_allow "${staging_v4}/${cache_name}.v4" 4 &&
+                    safe_remote_allow "${staging_v6}/${cache_name}.v6" 6 &&
+                    [[ -s ${staging_v4}/${cache_name}.v4 || -s ${staging_v6}/${cache_name}.v6 ]]; then
                     had_any_valid_output=true
                 else
-                    log "WARN" "Remote allowlist source ${url} produced no valid IPv4/IPv6 entries."
+                    log WARN "Rejected unsafe remote allowlist ${cache_name}"
+                    rm -f -- "${staging_v4}/${cache_name}.v4" "${staging_v6}/${cache_name}.v6"
                 fi
             else
                 # A parser can fail after writing output; never publish the prefix.
@@ -886,19 +834,26 @@ download_manual_allow_sources() {
         fi
 
         if [[ ${had_any_valid_output} != true ]]; then
-            if [[ -f "${ALLOW_SOURCE_DIR_V4}/${cache_name}.v4" ]]; then
-                cp --preserve=timestamps -f -- "${ALLOW_SOURCE_DIR_V4}/${cache_name}.v4" "${staging_v4}/${cache_name}.v4"
-                had_cached_copy=true
+            local old_key="${cache_name}" family cached
+            if [[ ! -e ${ALLOW_SOURCE_DIR_V4}/${old_key}.v4 && ! -e ${ALLOW_SOURCE_DIR_V6}/${old_key}.v6 ]]; then
+                # shellcheck disable=SC2310
+                old_key=$(blocklist_cache_name_from_url "${url}" legacy) || die "Cannot compute legacy key"
             fi
-            if [[ ${GEOBLOCK_IPV6} == true && -f "${ALLOW_SOURCE_DIR_V6}/${cache_name}.v6" ]]; then
-                cp --preserve=timestamps -f -- "${ALLOW_SOURCE_DIR_V6}/${cache_name}.v6" "${staging_v6}/${cache_name}.v6"
-                had_cached_copy=true
-            fi
+            for family in 4 6; do
+                [[ ${family} == 4 || ${GEOBLOCK_IPV6} == true ]] || continue
+                cached="${ALLOW_SOURCE_ROOT_DIR}/v${family}/${old_key}.v${family}"
+                # shellcheck disable=SC2310
+                if [[ -s ${cached} ]] && safe_remote_allow "${cached}" "${family}"; then
+                    cp --preserve=timestamps -- "${cached}" "${TEMP_DIR}/allow_sources/v${family}/${cache_name}.v${family}" ||
+                        die "Cannot stage cached allowlist"
+                    had_cached_copy=true
+                fi
+            done
 
             if [[ ${had_cached_copy} == true ]]; then
-                log "WARN" "Using cached remote allowlist source for ${url}"
+                log "WARN" "Using cached remote allowlist source for ${cache_name}"
             else
-                log "WARN" "Skipping unavailable remote allowlist source with no cache: ${url}"
+                log "WARN" "Skipping unavailable remote allowlist source with no cache: ${cache_name}"
             fi
         fi
 
@@ -917,52 +872,42 @@ domain_cache_name_from_hostname() {
     printf '%s' "${host}"
 }
 
+# Cache entries contain individual addresses only, never networks or ranges.
+valid_domain_cache() {
+    [[ -s $1 && -f $1 && ! -L $1 ]] || return 1
+    LC_ALL=C awk -v family="$2" "${FIREWALL_IP_AWK}"'
+        /\// {exit 1}
+        family == "A" && (!is_valid_ipv4($0) || decimal_ipv4($0) != $0) {exit 1}
+        family == "AAAA" && !is_valid_ipv6($0) {exit 1}
+    ' "$1"
+}
+
 resolve_domain_family_to_file() {
-    local domain="$1"
-    local family="$2"
-    local output_file="$3"
-    local -a servers=()
-    local -a resolved=()
-    local ns
-    local resolved_output
-
-    rm -f "${output_file}"
-
+    local domain=$1 family=$2 output_file=$3
+    local ns response answers query=ahostsv4
+    local -a servers=("")
+    [[ ${family} == A ]] || query=ahostsv6
     if [[ -n ${DNS_SERVERS:-} ]]; then
-        read -ra servers <<<"${DNS_SERVERS}"
-        for ns in "${servers[@]}"; do
-            if [[ ${family} == "A" ]]; then
-                if ! resolved_output=$(dig +short +time=2 +tries=1 "@${ns}" "${domain}" A 2>/dev/null |
-                    awk '$1 ~ /^[0-9.]+$/ && !seen[$1]++ { print $1 }'); then
-                    continue
-                fi
-            else
-                if ! resolved_output=$(dig +short +time=2 +tries=1 "@${ns}" "${domain}" AAAA 2>/dev/null |
-                    awk '$1 ~ /:/ && !seen[$1]++ { print $1 }'); then
-                    continue
-                fi
-            fi
-            resolved=()
-            [[ -z ${resolved_output} ]] || mapfile -t resolved <<<"${resolved_output}"
-            if ((${#resolved[@]} > 0)); then
-                printf '%s\n' "${resolved[@]}" >"${output_file}"
-                return 0
-            fi
-        done
-        return 1
+        IFS=' ' read -ra servers <<<"${DNS_SERVERS}"
     fi
-
-    if [[ ${family} == "A" ]]; then
-        getent ahostsv4 "${domain}" 2>/dev/null | awk '$1 ~ /^[0-9.]+$/ && !seen[$1]++ { print $1 }' >"${output_file}" || true
-    else
-        getent ahostsv6 "${domain}" 2>/dev/null | awk '$1 ~ /:/ && !seen[$1]++ { print $1 }' >"${output_file}" || true
-    fi
-
-    [[ -s ${output_file} ]] || {
-        rm -f "${output_file}"
-        return 1
-    }
-    return 0
+    for ns in "${servers[@]}"; do
+        if [[ -n ${ns} ]]; then
+            response=$(dig +short +time=2 +tries=1 "@${ns}" "${domain}" "${family}" 2>/dev/null) || continue
+        else
+            response=$(getent "${query}" "${domain}" 2>/dev/null) || continue
+        fi
+        answers=$(LC_ALL=C awk -v family="${family}" "${FIREWALL_IP_AWK}"'
+            !index($1, "/") && !seen[$1]++ {
+                if (family == "A" && is_valid_ipv4($1)) print decimal_ipv4($1)
+                if (family == "AAAA" && is_valid_ipv6($1)) print $1
+            }
+        ' <<<"${response}") || return 2
+        [[ -n ${answers} ]] || continue
+        printf '%s\n' "${answers}" >"${output_file}.tmp" || return 2
+        mv -T -- "${output_file}.tmp" "${output_file}" || return 2
+        return 0
+    done
+    return 1
 }
 
 # Resolution status selects cached fallback behavior.
@@ -995,6 +940,7 @@ refresh_manual_domain_cache() {
         [[ -z ${domain:-} ]] && continue
         [[ -z ${extra:-} ]] || die "Invalid manual ${label} domain entry '${line}'. Use: hostname [A|AAAA|BOTH]"
 
+        [[ ${domain} =~ ^[a-zA-Z0-9_][a-zA-Z0-9._-]*$ ]] || die "Invalid policy hostname"
         domain="${domain,,}"
         family="${family^^}"
         [[ -n ${family} ]] || family="BOTH"
@@ -1013,7 +959,9 @@ refresh_manual_domain_cache() {
             # shellcheck disable=SC2310
             if resolve_domain_family_to_file "${domain}" A "${stage_v4}/${cache_base}.v4"; then
                 any_satisfied=true
-            elif [[ -f "${cache_dir_v4}/${cache_base}.v4" ]]; then
+            elif (($? != 1)); then
+                die "Cannot write DNS cache for ${domain}"
+            elif valid_domain_cache "${cache_dir_v4}/${cache_base}.v4" A; then
                 cp --preserve=timestamps -f -- "${cache_dir_v4}/${cache_base}.v4" "${stage_v4}/${cache_base}.v4"
                 log "WARN" "Using cached IPv4 entry for manual ${label} domain: ${domain}"
                 any_satisfied=true
@@ -1026,7 +974,9 @@ refresh_manual_domain_cache() {
             # shellcheck disable=SC2310
             if resolve_domain_family_to_file "${domain}" AAAA "${stage_v6}/${cache_base}.v6"; then
                 any_satisfied=true
-            elif [[ -f "${cache_dir_v6}/${cache_base}.v6" ]]; then
+            elif (($? != 1)); then
+                die "Cannot write DNS cache for ${domain}"
+            elif valid_domain_cache "${cache_dir_v6}/${cache_base}.v6" AAAA; then
                 cp --preserve=timestamps -f -- "${cache_dir_v6}/${cache_base}.v6" "${stage_v6}/${cache_base}.v6"
                 log "WARN" "Using cached IPv6 entry for manual ${label} domain: ${domain}"
                 any_satisfied=true
@@ -1042,6 +992,12 @@ refresh_manual_domain_cache() {
     # shellcheck disable=SC2310
     publish_generation "${cache_dir_v4%/*}" "${stage_v4%/*}" v4 v6 || die "Cannot publish domain cache"
     log "INFO" "Manual ${label} domain cache refresh complete."
+}
+
+check_manual_addresses() {
+    # Never let iprange reinterpret zero-padded decimal octets as octal.
+    awk '{sub(/[#;].*/, "")}
+        /(^|[.:[:space:]-])0[0-9]+\./ || /\.0[0-9]+([[:space:]\/-]|$)/ {exit 1}' "$1"
 }
 
 # Policy order is significant: (countries minus remote blocks) plus all allows, then manual vetoes.
@@ -1079,15 +1035,21 @@ build_family_ranges() (
             die "Required policy directory is inaccessible: ${directory}/${family}"
         for file in "${directory}/${family}"/*; do
             [[ -f ${file} && -r ${file} ]] || die "Expected a readable policy file: ${file}"
+            if [[ ${directory} == "${MANUAL_BLOCK_ROOT_DIR}" || ${directory} == "${MANUAL_ALLOW_ROOT_DIR}" ]]; then
+                # shellcheck disable=SC2310
+                check_manual_addresses "${file}" || die "Ambiguous IPv4 octet in manual file ${file}"
+            fi
             case ${directory} in
                 "${BLOCK_DOMAIN_ROOT_DIR}" | "${MANUAL_BLOCK_ROOT_DIR}") veto+=("${file}") ;;
                 *) allow+=("${file}") ;;
             esac
         done
     done
-    local legacy="${IP_LIST_DIR}/manual.${family}"
+    local legacy="${POLICY_DIR}/manual.${family}"
     if [[ -s ${legacy} ]]; then
         log "WARN" "Legacy manual allowlist detected: ${legacy}. Prefer ${MANUAL_ALLOW_ROOT_DIR}/${family}."
+        # shellcheck disable=SC2310
+        check_manual_addresses "${legacy}" || die "Ambiguous IPv4 octet in manual file ${legacy}"
         allow+=("${legacy}")
     fi
     # Without a remote subtraction or local override there is a single set difference.
@@ -1132,6 +1094,11 @@ generate_ip_list() {
         die "Country IP download failed. Refusing to apply potentially stale allowlists."
     fi
 
+    check_country_files "${ALLOW_LIST_DIR_V4}" "${downloader_countries_arg}" v4
+    if [[ ${GEOBLOCK_IPV6} == true ]]; then
+        check_country_files "${ALLOW_LIST_DIR_V6}" "${downloader_countries_arg}" v6
+    fi
+
     download_manual_allow_sources
     refresh_manual_domain_cache allow "${MANUAL_ALLOW_DOMAINS_FILE}" "${ALLOW_DOMAIN_DIR_V4}" "${ALLOW_DOMAIN_DIR_V6}"
     refresh_manual_domain_cache block "${MANUAL_BLOCK_DOMAINS_FILE}" "${BLOCK_DOMAIN_DIR_V4}" "${BLOCK_DOMAIN_DIR_V6}"
@@ -1163,10 +1130,10 @@ write_set_updates() {
     local family="$1" source="$2"
     shift 2
     python3 -I - "${NFT_TABLE_NAME}" "${family}" "${FILTER_PROFILE}" "${source}" "$@" <<'PY'
+import sys
 from ipaddress import ip_address, ip_network
 from itertools import chain
 from pathlib import Path
-import sys
 
 table, family, profile, source, *extra = sys.argv[1:]
 shift = (32 if family == "4" else 128) - 16
@@ -1204,7 +1171,7 @@ PY
 # Fingerprint kernel readback. Dynamic SSH entries and changing counters are
 # runtime state; keep rule order, meter definitions and private set contents.
 nft_fingerprints() {
-    nft -j -s list table inet "${NFT_TABLE_NAME}" | python3 -I -c '
+    nft -j -s list table inet "${NFT_TABLE_NAME}" | python3 -I /dev/fd/3 3<<'PY'
 import hashlib
 import json
 import sys
@@ -1230,7 +1197,7 @@ if not any("table" in item for item in static):
 for part in (static, managed):
     data = json.dumps(part, sort_keys=True, separators=(",", ":")).encode()
     print(hashlib.sha256(data).hexdigest())
-'
+PY
 }
 
 # Helper statuses select a fallback or propagate an explicit read/write failure.
@@ -1373,11 +1340,6 @@ apply_rules_nftables() {
         fi
     done <<<"${tables}"
     # Keep a complete replayable batch as well as a sets-only transaction.
-    {
-        if [[ ${exists} == true ]]; then echo "delete table inet ${NFT_TABLE_NAME}" || die "Cannot stage table deletion"; fi
-        echo "create table inet ${NFT_TABLE_NAME}" || die "Cannot stage table creation"
-        cat -- "${schema}" "${updates}"
-    } >"${nft_config_file}" || die "Cannot assemble nftables transaction"
     batch=${nft_config_file}
     if [[ ${exists} == true && -f ${state} ]]; then
         mapfile -t saved <"${state}"
@@ -1393,6 +1355,13 @@ apply_rules_nftables() {
         fi
     fi
 
+    if [[ ${batch} == "${nft_config_file}" ]]; then
+        {
+            if [[ ${exists} == true ]]; then echo "delete table inet ${NFT_TABLE_NAME}" || die "Cannot stage table deletion"; fi
+            echo "create table inet ${NFT_TABLE_NAME}" || die "Cannot stage table creation"
+            cat -- "${schema}" "${updates}"
+        } >"${nft_config_file}" || die "Cannot assemble nftables transaction"
+    fi
     if ! nft -c -f "${batch}"; then
         die "Generated nftables config failed validation. Existing rules were left untouched."
     fi

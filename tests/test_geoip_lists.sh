@@ -39,6 +39,9 @@ done
 if validate_generated_list_file "${STAGING_V4}/fresh.list.v4" v4 /dev/full 2>/dev/null; then
     printf 'normalization ignored a write failure\n' >&2
     exit 1
+else
+    write_error=$?
+    [[ ${write_error} != 10 && ${write_error} != 11 ]]
 fi
 
 # Cached input is normalized without mutating it or refreshing its age.
@@ -130,4 +133,39 @@ for family in 4 6; do
     iprange "-${family}" "${TEST_TMP}/expected${family}" --except "${!staging_var}/fresh.list.v${family}" >"${TEST_TMP}/remaining"
     [[ ! -s "${TEST_TMP}/remaining" ]]
 done
+# A failed worker may leave a raw response. Never publish it with the cache.
+(
+    export GEOIP_ENV_FILE=/absent GEOIP_MAX_DOWNLOAD_RETRIES=1
+    target="${TEST_TMP}/worker"
+    mkdir -p "${target}/v4" "${target}/v6" "${TEST_TMP}/failbin"
+    printf '192.0.2.0/24\n' >"${target}/v4/it.ipdeny.list.v4"
+    cat >"${TEST_TMP}/failbin/curl" <<'SH'
+#!/bin/bash
+while (($#)); do
+    if [[ $1 == -o ]]; then
+        printf '198.51.100.0/24\n' >"$2"
+        exit "${CURL_FAILURE:-0}"
+    fi
+    shift
+done
+exit 1
+SH
+    cat >"${TEST_TMP}/failbin/awk" <<'SH'
+#!/bin/bash
+if [[ ${*: -1} == *.tmp ]]; then exit "${AWK_FAILURE:-42}"; fi
+exec /usr/bin/awk "$@"
+SH
+    chmod +x "${TEST_TMP}/failbin/"*
+    export PATH="${TEST_TMP}/failbin:${PATH}"
+    for fault in AWK_FAILURE=1 AWK_FAILURE=2 AWK_FAILURE=42 CURL_FAILURE=23; do
+        if env "${fault}" "${REPO_ROOT}/src/scripts/geo_ip_downloader.sh" -6 false -c ipdeny:IT -o "${target}"; then
+            printf 'Unexpected publication after local failure %s\n' "${fault}" >&2
+            exit 1
+        fi
+        [[ ! -L ${target}/v4 && ! -e ${target}/.active-generation ]]
+    done
+    files=("${target}/v4/"*)
+    ((${#files[@]} == 1))
+    grep -Fxq '192.0.2.0/24' "${files[0]}"
+)
 printf 'GeoIP normalization, exact RIPE ranges and cache tests passed\n'

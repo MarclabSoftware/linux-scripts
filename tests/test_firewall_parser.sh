@@ -10,6 +10,19 @@ export IP_BLOCKER_ENV_FILE="${TEST_TMP}/absent.env"
 # shellcheck source=src/scripts/ip_blocker.sh
 source "${REPO_ROOT}/src/scripts/ip_blocker.sh"
 
+for invalid in http://example.invalid/list file:///tmp/a 'https:///empty' 'https://host/a b'; do
+    # shellcheck disable=SC2310
+    if validate_source_url "${invalid}" allow; then exit 1; fi
+done
+# shellcheck disable=SC2310
+if validate_source_url http://example.invalid/list block; then exit 1; fi
+IP_BLOCKER_ALLOW_HTTP_BLOCKLISTS=true validate_source_url http://example.invalid/list block
+printf '2001:0db8:0001::1\n' >"${TEST_TMP}/manual"
+check_manual_addresses "${TEST_TMP}/manual"
+printf '192.0.2.013\n' >"${TEST_TMP}/manual"
+# shellcheck disable=SC2310
+if check_manual_addresses "${TEST_TMP}/manual"; then exit 1; fi
+
 cat >"${TEST_TMP}/mixed" <<'EOF'
 120.229.26.013
 81.183.41.001
@@ -48,6 +61,37 @@ command -v iprange >/dev/null || {
     printf 'iprange integration test skipped: iprange is unavailable\n'
     exit 77
 }
+(
+    DNS_SERVERS=192.0.2.1
+    dig() { echo 192.0.2.2; }
+    # shellcheck disable=SC2310
+    if resolve_domain_family_to_file demo.invalid A "${TEST_TMP}/missing/answer"; then exit 1; fi
+)
+(
+    # Exercise both families even when the host defaults to IPv4 only.
+    for family in 4 6; do
+        if [[ ${family} == 4 ]]; then
+            printf '0.0.0.0/1\n128.0.0.0/1\n' >"${TEST_TMP}/all"
+        else
+            printf '::/1\n8000::/1\n' >"${TEST_TMP}/all"
+        fi
+        # shellcheck disable=SC2310
+        if safe_remote_allow "${TEST_TMP}/all" "${family}"; then exit 1; fi
+        IP_BLOCKER_ALLOW_REMOTE_DEFAULT=true safe_remote_allow "${TEST_TMP}/all" "${family}"
+    done
+    TEMP_DIR="${TEST_TMP}/stage"
+    mkdir -p "${TEMP_DIR}" "${MANUAL_ALLOW_ROOT_DIR}" "${ALLOW_SOURCE_DIR_V4}" "${ALLOW_SOURCE_DIR_V6}"
+    echo 'https://example.invalid/addresses?key=fake-token' >"${MANUAL_ALLOW_SOURCES_FILE}"
+    curl() {
+        while [[ $1 != -o ]]; do shift; done
+        printf '0.0.0.0/1\n128.0.0.0/1\n::/0\n' >"$2"
+    }
+    download_manual_allow_sources >"${TEST_TMP}/messages" 2>&1
+    if grep -Fq fake-token "${TEST_TMP}/messages"; then exit 1; fi
+    shopt -s nullglob
+    entries=("${ALLOW_SOURCE_DIR_V4}"/* "${ALLOW_SOURCE_DIR_V6}"/*)
+    ((${#entries[@]} == 0))
+)
 # Require the downstream optimizer to accept the parser's normalized syntax.
 for family in 4 6; do iprange "-${family}" "${TEST_TMP}/v${family}-true" >/dev/null; done
 # Equal basenames across policy layers must preserve the union and both vetoes.

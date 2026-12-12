@@ -18,7 +18,12 @@ RENAME_EXCHANGE = 2
 
 
 def exchange(left: Path, right: Path) -> None:
-    """Swap two directory entries in one renameat2 syscall."""
+    """Swap two directory entries in one renameat2 syscall.
+
+    Raises:
+        OSError: The filesystem or kernel rejected the exchange.
+
+    """
     rename = ctypes.CDLL(None, use_errno=True).renameat2
     rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
     if rename(AT_FDCWD, os.fsencode(left), AT_FDCWD, os.fsencode(right), RENAME_EXCHANGE):
@@ -35,7 +40,12 @@ def sync(path: Path) -> None:
 
 
 def sync_tree(directory: Path) -> None:
-    """Sync children before parents and reject links to unmanaged data."""
+    """Sync children before parents and reject links to unmanaged data.
+
+    Raises:
+        ValueError: A staged path is a symlink or a special file.
+
+    """
     for entry in directory.iterdir():
         if entry.is_symlink():
             raise ValueError(f"Unexpected staged cache symlink: {entry}")
@@ -49,7 +59,12 @@ def sync_tree(directory: Path) -> None:
 
 
 def migrate(root: Path, active: Path, name: str) -> None:
-    """Keep the original family readable while converting its public path to an alias."""
+    """Keep the original family readable while converting its public path to an alias.
+
+    Raises:
+        ValueError: The current alias points outside the managed layout.
+
+    """
     public, slot = root / name, active / name
     alias = Path(active.name) / name
     if public.is_symlink():
@@ -68,7 +83,12 @@ def migrate(root: Path, active: Path, name: str) -> None:
 
 
 def publish(root: Path, stage: Path, names: list[str]) -> None:
-    """Validate the entire stage before migrating or switching the live generation."""
+    """Validate the entire stage before migrating or switching the live generation.
+
+    Raises:
+        ValueError: The stage is incomplete or a managed path is invalid.
+
+    """
     if names not in (["v4", "v6"], ["raw", "v4", "v6"]):
         raise ValueError(f"Unexpected cache layout: {names}")
     if {entry.name for entry in stage.iterdir()} != set(names) or any(

@@ -10,6 +10,7 @@
 # Run --help for standalone options. ip_blocker passes -c, -6 and -o explicitly
 # so its policy and list directory override this script's sidecar defaults.
 set -Eeuo pipefail
+shopt -s inherit_errexit
 
 print_usage() {
     cat <<'HELP'
@@ -55,9 +56,6 @@ readonly REQUIRED_COMMANDS=(curl grep awk cp flock python3)
 readonly MAX_DOWNLOAD_JOBS="${GEOIP_MAX_DOWNLOAD_JOBS:-4}"
 # Maximum download retry attempts (exponential backoff: 2s, 4s, 8s...)
 readonly MAX_DOWNLOAD_RETRIES="${GEOIP_MAX_DOWNLOAD_RETRIES:-3}"
-# Allowed provider keys
-declare -ra ALLOWED_PROVIDERS=(ipdeny ripe nirsoft)
-
 ###################
 # Global Variables
 ###################
@@ -126,6 +124,8 @@ parse_arguments() {
         die "GEOIP_MAX_DOWNLOAD_JOBS must be a positive integer"
     [[ ${MAX_DOWNLOAD_RETRIES} =~ ^[1-9][0-9]*$ ]] ||
         die "GEOIP_MAX_DOWNLOAD_RETRIES must be a positive integer"
+    [[ ${#MAX_DOWNLOAD_JOBS} -le 2 && ${MAX_DOWNLOAD_JOBS} -le 32 ]] || die "At most 32 concurrent downloads"
+    [[ ${#MAX_DOWNLOAD_RETRIES} -le 1 && ${MAX_DOWNLOAD_RETRIES} -le 6 ]] || die "At most 6 download attempts"
     case "${REQUIRE_IPV6_LISTS}" in
         1 | true) REQUIRE_IPV6_LISTS=true ;;
         0 | false) REQUIRE_IPV6_LISTS=false ;;
@@ -138,23 +138,8 @@ normalize_and_validate_country_syntax() {
     ALLOWED_COUNTRIES_SYNTAX="${ALLOWED_COUNTRIES_SYNTAX//[[:space:]]/}"
     ALLOWED_COUNTRIES_SYNTAX="${ALLOWED_COUNTRIES_SYNTAX%%;}"
 
-    [[ -n ${ALLOWED_COUNTRIES_SYNTAX} ]] || die "Country/Provider syntax (-c) is mandatory."
-
-    local syntax_regex='^[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*(;[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*)*$'
-    [[ ${ALLOWED_COUNTRIES_SYNTAX} =~ ${syntax_regex} ]] ||
-        die "Invalid syntax. Use 'provider:CC,CC;provider2:CC' (example: 'ripe:IT,FR;ipdeny:CN')."
-
-    local group provider
-    local -a provider_groups
-    IFS=';' read -r -a provider_groups <<<"${ALLOWED_COUNTRIES_SYNTAX}"
-    for group in "${provider_groups[@]}"; do
-        provider="${group%%:*}"
-        provider="${provider,,}"
-        [[ " ${ALLOWED_PROVIDERS[*]} " == *" ${provider} "* ]] ||
-            die "Invalid provider '${provider}'. Allowed: ${ALLOWED_PROVIDERS[*]}"
-        [[ ${provider} != nirsoft || ${REQUIRE_IPV6_LISTS} == false ]] ||
-            die "Provider 'nirsoft' is IPv4-only; use -6 false or an IPv6-capable provider."
-    done
+    validate_country_selection "${ALLOWED_COUNTRIES_SYNTAX}" "${REQUIRE_IPV6_LISTS}"
+    validate_firewall_options
 }
 
 ###################
@@ -187,8 +172,10 @@ download_file() {
         # -sSLf: Silent, follow redirects, fail fast on server errors (4xx, 5xx)
         # --connect-timeout 10: Fail if connection is not made in 10s
         # --max-time 30: Fail if the *entire* download takes longer than 30s
-        if curl -sSLf "${resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${url}" -o "${temp_outfile}"; then
+        if curl -q -sSLf "${FIREWALL_CURL[@]}" "${resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${url}" -o "${temp_outfile}"; then
             return 0 # Success
+        elif (($? == 23)); then
+            die "Cannot write downloaded country data"
         fi
 
         retries=$((retries + 1))
@@ -205,91 +192,20 @@ download_file() {
 
 # Validates a generated list file and returns:
 #   0 => valid
-#   1 => invalid / mixed / empty
-#   2 => dangerous catch-all entry
+#  10 => invalid / mixed / empty
+#  11 => dangerous catch-all entry
+# Reserve 1 and 2 for shell redirection failures and awk runtime errors.
+# Only rejected input may use an existing cache after normalization.
 # Optional $2: expected family (v4/v6); validate cache and fresh data identically.
 # Optional $3: staging output for canonical addresses; discard it on failure.
 # This function is a predicate and checks each fallible operation explicitly.
 validate_generated_list_file() {
     local list_file="$1"
-    local validation_rc=0
-
-    [[ -f ${list_file} && -s ${list_file} ]] || return 1
+    [[ ! -L ${list_file} && -f ${list_file} && -s ${list_file} ]] || return 10
     # shellcheck disable=SC2310
-    file_has_markup_header "${list_file}" && return 1
+    file_has_markup_header "${list_file}" && return 10
 
-    if awk -v family="${2:-}" '
-        function is_valid_cidr(prefix, maxbits) {
-            return (prefix ~ /^[0-9]+$/ && prefix + 0 >= 0 && prefix + 0 <= maxbits)
-        }
-        function is_valid_ipv4(addr, parts, count, i, host) {
-            host = addr
-            if (addr ~ /\//) {
-                count = split(addr, parts, "/")
-                if (count != 2 || !is_valid_cidr(parts[2], 32)) return 0
-                host = parts[1]
-            }
-            count = split(host, parts, ".")
-            if (count != 4) return 0
-            for (i = 1; i <= 4; i++) {
-                if (parts[i] !~ /^[0-9]+$/ || parts[i] + 0 > 255) return 0
-            }
-            return 1
-        }
-        function decimal_ipv4(addr, parts, octets, count, result) {
-            count = split(addr, parts, "/")
-            split(parts[1], octets, ".")
-            result = sprintf("%d.%d.%d.%d", octets[1] + 0, octets[2] + 0,
-                             octets[3] + 0, octets[4] + 0)
-            return result (count == 2 ? "/" (parts[2] + 0) : "")
-        }
-        function is_valid_hex_group(group) {
-            return (group ~ /^[0-9A-Fa-f]+$/ && length(group) <= 4)
-        }
-        function validate_ipv6_sequence(seq, groups, count, i, width) {
-            if (seq == "") return 0
-            count = split(seq, groups, ":")
-            width = 0
-            for (i = 1; i <= count; i++) {
-                if (groups[i] ~ /\./) {
-                    if (i != count || groups[i] ~ /\// || !is_valid_ipv4(groups[i])) return -1
-                    width += 2
-                    continue
-                }
-                if (!is_valid_hex_group(groups[i])) return -1
-                width++
-            }
-            return width
-        }
-        function is_valid_ipv6(addr, parts, host, tmp, halves, left_width, right_width, total_width) {
-            host = addr
-            if (addr ~ /\//) {
-                if (split(addr, parts, "/") != 2 || !is_valid_cidr(parts[2], 128)) return 0
-                host = parts[1]
-            }
-            if (host !~ /:/ || host ~ /:::/) return 0
-            if (host == "::") return 1
-            if (host ~ /^:[^:]/ || host ~ /[^:]:$/) return 0
-
-            tmp = host
-            if (gsub(/::/, "@", tmp) > 1) return 0
-
-            if (index(host, "::")) {
-                split(host, halves, /::/)
-                left_width = validate_ipv6_sequence(halves[1])
-                right_width = validate_ipv6_sequence(halves[2])
-                if (left_width < 0 || right_width < 0) return 0
-                total_width = left_width + right_width
-                return (total_width < 8)
-            }
-
-            total_width = validate_ipv6_sequence(host)
-            return (total_width == 8)
-        }
-        function ipv4_to_int(addr, octets) {
-            split(addr, octets, ".")
-            return (((octets[1] * 256 + octets[2]) * 256 + octets[3]) * 256 + octets[4])
-        }
+    LC_ALL=C awk -v family="${2:-}" "${FIREWALL_IP_AWK}"'
         function is_valid_ipv4_range(addr_range, parts, start_ip, end_ip) {
             if (split(addr_range, parts, /[[:space:]]+-[[:space:]]+/) != 2) return 0
             if (parts[1] ~ /\// || parts[2] ~ /\// || !is_valid_ipv4(parts[1]) || !is_valid_ipv4(parts[2])) return 0
@@ -340,16 +256,10 @@ validate_generated_list_file() {
             invalid = 1
         }
         END {
-            if (dangerous) exit 2
-            if (!saw_data || invalid || valid == 0) exit 1
+            if (dangerous) exit 11
+            if (!saw_data || invalid || valid == 0) exit 10
         }
-    ' "${list_file}" >"${3:-/dev/null}"; then
-        :
-    else
-        validation_rc=$?
-    fi
-
-    return "${validation_rc}"
+    ' "${list_file}" >"${3:-/dev/null}"
 }
 
 # Validates a generated IP list before moving it to the final destination.
@@ -375,8 +285,9 @@ validate_and_move_generated_file() {
     fi
 
     case ${validation_rc} in
-        2) log "ERROR" "DANGEROUS entry found in generated ${list_name} list. DISCARDING." ;;
-        *) log "WARN" "Generated ${list_name} list contains invalid, empty, or mixed content. Ignoring." ;;
+        11) log "ERROR" "DANGEROUS entry found in generated ${list_name} list. DISCARDING." ;;
+        10) log "WARN" "Generated ${list_name} list contains invalid, empty, or mixed content. Ignoring." ;;
+        *) die "Cannot process ${list_name} list (status ${validation_rc})" ;;
     esac
     rm -f -- "${temp_file}" "${temp_file}.normalized"
 }
@@ -445,7 +356,7 @@ download_and_validate_simple() {
     local url="$1"
     local outfile="$2"
     local proto_name="$3" # e.g., "IPv4 (IT)"
-    local temp_outfile="${outfile}.tmp"
+    local temp_outfile="${TEMP_DIR}/${outfile##*/}.tmp"
 
     log "INFO" "Downloading ${proto_name} list from ${url}"
 
@@ -455,31 +366,17 @@ download_and_validate_simple() {
         return
     fi
 
-    # Normalize comment-only lines and inline annotations before persisting the file.
-    awk '
-        {
-            sub(/\r$/, "", $0)
-            sub(/[[:space:]]*[#;].*$/, "", $0)
-            gsub(/^[[:space:]]+|[[:space:]]+$/, "", $0)
-            if ($0 != "") print
-        }
-    ' "${temp_outfile}" >"${temp_outfile}.cleaned" || die "Failed to normalize ${proto_name} list"
-    mv -f -- "${temp_outfile}.cleaned" "${temp_outfile}" || die "Failed to finalize normalized ${proto_name} list"
-
     validate_and_move_generated_file "${temp_outfile}" "${outfile}" "${proto_name}"
 }
 
 # Helper function for parallel processing.
-# Blocks execution until a free job slot (from 'jobs -p') is available.
+# Collect the oldest worker until a slot is free. A limit of one drains the queue.
 wait_for_job_slot() {
-    local -a running_jobs=()
-    # '|| true' prevents 'set -e' from exiting if 'wait -n'
-    # returns a non-zero status (e.g., if a job failed), allowing
-    # the script to continue processing other jobs.
-    while :; do
-        mapfile -t running_jobs < <(jobs -pr || true)
-        ((${#running_jobs[@]} < MAX_DOWNLOAD_JOBS)) && return 0
-        wait -n || true
+    # Collect every PID. A bare wait would report success even on worker failure.
+    local limit=$1
+    while ((${#workers[@]} >= limit)); do
+        wait "${workers[0]}" || worker_failed=true
+        workers=("${workers[@]:1}")
     done
 }
 
@@ -508,15 +405,17 @@ _download_country_ipdeny() {
 # @param $@ A list of country codes (e.g., "IT" "FR" "DE")
 download_provider_ipdeny() {
     local -a countries=("$@")
+    local -a workers=()
+    local worker_failed=false
     _resolve_hostname www.ipdeny.com >/dev/null
     log "INFO" "Using provider: ipdeny (Parallel Mode) for ${countries[*]}"
     for code in "${countries[@]}"; do
-        wait_for_job_slot
-        # Launch the download in the background
+        wait_for_job_slot "${MAX_DOWNLOAD_JOBS}"
         _download_country_ipdeny "${code}" &
+        workers+=("$!")
     done
-    # Wait for all background jobs for this provider to complete
-    wait
+    wait_for_job_slot 1
+    [[ ${worker_failed} == false ]] || die "Country download worker failed"
     log "INFO" "ipdeny download complete for ${countries[*]}"
 }
 
@@ -596,8 +495,8 @@ download_provider_ripe() {
 
         local v4_out="${STAGING_V4}/${code_lower}.ripe.list.v4"
         local v6_out="${STAGING_V6}/${code_lower}.ripe.list.v6"
-        local temp_v4="${v4_out}.tmp"
-        local temp_v6="${v6_out}.tmp"
+        local temp_v4="${TEMP_DIR}/${v4_out##*/}.tmp"
+        local temp_v6="${TEMP_DIR}/${v6_out##*/}.tmp"
 
         # Ensure temp files are empty/exist
         : >"${temp_v4}"
@@ -700,7 +599,7 @@ _download_country_nirsoft() {
     local code="$1"
     local code_lower="${code,,}"
     local V4_OUT_FILE="${STAGING_V4}/${code_lower}.nirsoft.list.v4"
-    local TEMP_V4_OUT_FILE="${V4_OUT_FILE}.tmp"
+    local TEMP_V4_OUT_FILE="${TEMP_DIR}/${V4_OUT_FILE##*/}.tmp"
     local list_name="IPv4 (${code}, Nirsoft)"
     local URL="https://www.nirsoft.net/countryip/${code_lower}.csv"
     local temp_csv_file
@@ -718,7 +617,7 @@ _download_country_nirsoft() {
 
     # Parse the CSV. Format: Start IP, End IP, ..., ...
     # We convert "Start IP, End IP" to "StartIP - EndIP" for iprange
-    awk -F',' 'NF>4 {printf "%s - %s\n", $1, $2}' "${temp_csv_file}" >"${TEMP_V4_OUT_FILE}"
+    awk -F',' 'NF>4 {printf "%s - %s\n", $1, $2}' "${temp_csv_file}" >"${TEMP_V4_OUT_FILE}" || die "Cannot parse Nirsoft response"
     rm -f "${temp_csv_file}" # Clean up downloaded CSV
 
     validate_and_move_generated_file "${TEMP_V4_OUT_FILE}" "${V4_OUT_FILE}" "${list_name}"
@@ -730,13 +629,17 @@ _download_country_nirsoft() {
 download_provider_nirsoft() {
     local -a countries=("$@")
 
+    local -a workers=()
+    local worker_failed=false
     _resolve_hostname www.nirsoft.net >/dev/null
     log "INFO" "Using provider: Nirsoft (Parallel Mode, IPv4 only) for ${countries[*]}"
     for code in "${countries[@]}"; do
-        wait_for_job_slot
+        wait_for_job_slot "${MAX_DOWNLOAD_JOBS}"
         _download_country_nirsoft "${code}" &
+        workers+=("$!")
     done
-    wait
+    wait_for_job_slot 1
+    [[ ${worker_failed} == false ]] || die "Country download worker failed"
     log "INFO" "Nirsoft parallel download complete for ${countries[*]}"
 }
 
@@ -875,17 +778,14 @@ main() {
         die "DOWNLOAD FAILED. Missing required Geo-IP list(s) with no cached fallback: ${MISSING_EXPECTED_FILES[*]}. Existing firewall rules were preserved."
     fi
 
-    shopt -s nullglob
-    local -a staged_v4=("${STAGING_V4}"/*.list.v4)
-    local -a staged_v6=("${STAGING_V6}"/*.list.v6)
-    shopt -u nullglob
-
-    local file_count
-    file_count=$((${#staged_v4[@]} + ${#staged_v6[@]}))
-
-    if [[ ${file_count} -eq 0 ]]; then
-        die "DOWNLOAD FAILED. No Geo-IP lists were generated (provider unreachable?). Aborting to preserve existing firewall rules (CACHE SAFE)."
+    check_country_files "${STAGING_V4}" "${ALLOWED_COUNTRIES_SYNTAX}" v4
+    if [[ ${REQUIRE_IPV6_LISTS} == true ]]; then
+        check_country_files "${STAGING_V6}" "${ALLOWED_COUNTRIES_SYNTAX}" v6
+    else
+        check_country_files "${STAGING_V6}" "" v6
     fi
+    local file_count=$((FRESH_LISTS + CACHED_LISTS))
+    ((file_count > 0)) || die "No country lists generated"
 
     local cache_age=0 now=0
     if ((OLDEST_CACHE > 0)); then

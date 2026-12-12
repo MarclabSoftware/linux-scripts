@@ -144,6 +144,16 @@ its optional standalone defaults. Tune download concurrency/retries there only
 if needed. `DNS_SERVERS` optionally uses bounded `dig` queries; unresolved
 overrides fall back to the system resolver. Downloads contact the configured
 sources directly, with bounded retries.
+Downloads default to HTTPS, including redirects. Review all sources before
+setting `IP_BLOCKER_ALLOW_HTTP_BLOCKLISTS=true` for legacy block feeds.
+`IP_BLOCKER_ALLOW_REMOTE_DEFAULT=true` explicitly permits an entire address
+family from a remote allow source. The default checks the aggregated ranges.
+Cache names use SHA-256 of each URL, with fallback to the old key on upgrades.
+Keep source indexes private. GeoIP accepts 1–32 workers and 1–6 attempts.
+A single-family block feed is valid when that family is enabled. A feed that
+loses previously active coverage needs its previous valid data or the refresh
+fails. For a domain requested in both families, one usable answer suffices.
+
 
 HTTP success alone is insufficient: markup, address-free responses and partial
 downloads are rejected. Country data also rejects wrong-family entries and
