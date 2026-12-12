@@ -74,8 +74,10 @@ CONFIG_SSH_PER_SOURCE_PENALTY_EXEMPT_LIST="192.0.2.10/32"
 CONFIG_SSH_FORCE_HOST_KEY_ROTATION=false
 CONFIG_SSH_EXTRA_DIRECTIVES=("AllowUsers ${CONFIG_USER}")
 validateSSHHardeningConfiguration
-CONFIG_SSH_EXTRA_DIRECTIVES=("Match User root")
-expect_failure validateSSHHardeningConfiguration
+for forbidden in "Match User root" "  mAtCh User root" "Include=/tmp/no" "  HostKey = /tmp/no"; do
+    CONFIG_SSH_EXTRA_DIRECTIVES=("${forbidden}")
+    expect_failure validateSSHHardeningConfiguration
+done
 CONFIG_SSH_EXTRA_DIRECTIVES=("AllowUsers ${CONFIG_USER}")
 
 SSHD_TEST_FAIL_EFFECTIVE=false

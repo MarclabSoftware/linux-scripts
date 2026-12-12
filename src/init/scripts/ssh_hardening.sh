@@ -55,7 +55,12 @@ validateSSHHardeningConfiguration() {
                 printf 'CONFIG_SSH_EXTRA_DIRECTIVES entries must be non-empty single lines\n' >&2
                 return 1
             }
-            keyword="${directive%%[[:space:]]*}"
+            keyword="${directive#"${directive%%[![:space:]]*}"}"
+            keyword="${keyword%%[[:space:]=]*}"
+            [[ ${keyword} =~ ^[A-Za-z][A-Za-z0-9]*$ ]] || {
+                printf 'Invalid SSH directive keyword\n' >&2
+                return 1
+            }
             case "${keyword,,}" in
                 hostkey | include | match)
                     printf 'CONFIG_SSH_EXTRA_DIRECTIVES cannot contain %s directives\n' \
