@@ -7,6 +7,7 @@
 # Invalid inputs keep their names unless quarantine is explicitly enabled.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -28,10 +29,7 @@ media_initialize
 
 MIN_VIDEO_BYTES="${MEDIA_MIN_VIDEO_BYTES:-10000}"
 MARK_BROKEN="${MEDIA_MARK_UNREPAIRABLE:-0}"
-TEMP_DIR=""
 FAILURES=0
-
-trap cleanup EXIT
 
 validate_config() {
     media_configure_encoder
@@ -60,7 +58,7 @@ mark_broken() {
 # Per-file errors are aggregated by the caller; every mutating step is checked.
 process_mp4() {
     local input_file="$1"
-    local input_size video_codec temp_file
+    local input_size temp_file
     local -a ffmpeg_options
 
     input_size="$(stat -c %s -- "${input_file}")" || {
@@ -71,17 +69,15 @@ process_mp4() {
         media_log WARN "Small MP4; checking actual media rather than assuming corruption: ${input_file}"
     fi
 
-    # Missing streams are expected probe outcomes and handled below.
+    # Only a failed probe or missing video can trigger optional quarantine.
     # shellcheck disable=SC2310
-    video_codec="$(codec_name "${input_file}" || true)"
-    if [[ -z ${video_codec} ]]; then
-        media_log ERROR "No readable video stream: ${input_file}"
-        mark_broken "${input_file}"
+    media_mp4_options "${input_file}" ffmpeg_options || {
+        if (($? == 2)); then
+            media_log ERROR "No readable video stream: ${input_file}"
+            mark_broken "${input_file}" || return
+        fi
         return 1
-    fi
-
-    # shellcheck disable=SC2310
-    media_mp4_options "${input_file}" ffmpeg_options || return
+    }
     media_log INFO "Standardizing all MP4 streams: ${input_file}"
 
     # shellcheck disable=SC2310
@@ -136,6 +132,7 @@ for command_name in ffmpeg ffprobe python3 find sed stat cmp; do
 done
 
 target_dir="$(cd -- "$1" && pwd)"
+trap cleanup EXIT
 TEMP_DIR="$(media_make_temp_dir standardize_mp4)"
 media_log INFO "Scanning ${target_dir}"
 file_list="${TEMP_DIR}/files"

@@ -7,6 +7,7 @@
 # files are never overwritten, and the archive must be outside the scan tree.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -33,7 +34,6 @@ media_initialize
 
 declare -a find_args=()
 DRY_RUN=0
-trap cleanup EXIT
 
 archive_file() {
     local source_file="$1"
@@ -50,6 +50,9 @@ archive_file() {
     [[ -f ${mp4_file} && ! -L ${mp4_file} ]] ||
         media_die "matching MP4 is not a regular file: ${mp4_file}"
 
+    [[ ! ${source_file} -ef ${mp4_file} ]] ||
+        media_die "matching MP4 refers to the source itself"
+
     relative_path="${source_file#"${scan_root}"/}"
     destination="${archive_root}/${relative_path}"
     if [[ -e ${destination} || -L ${destination} ]]; then
@@ -63,6 +66,9 @@ archive_file() {
     fi
 
     # A matching filename alone does not establish a complete usable conversion.
+    local source_stat reference_stat current_stat
+    source_stat=$(stat -c '%d:%i:%s:%y:%z' -- "${source_file}") || media_die "cannot inspect source"
+    reference_stat=$(stat -c '%d:%i:%s:%y:%z' -- "${mp4_file}") || media_die "cannot inspect MP4"
     # shellcheck disable=SC2310
     media_validate_streams "${source_file}" "${mp4_file}" --infer-bob ||
         media_die "matching MP4 failed validation; source left untouched: ${source_file}"
@@ -71,6 +77,7 @@ archive_file() {
     # shellcheck disable=SC2310
     media_prepare_output "${destination}" "${source_file##*.}" "${source_file}" ||
         media_die "could not prepare archive: ${source_file}"
+    [[ ${source_stat} == "${MEDIA_SOURCE_STAT}" ]] || media_die "source changed during validation"
     cp --preserve=all -- "${source_file}" "${MEDIA_OUTPUT_FILE}" || media_die "could not copy archive source"
     cmp -s -- "${source_file}" "${MEDIA_OUTPUT_FILE}" || media_die "archive copy differs from source"
     # shellcheck disable=SC2310
@@ -78,6 +85,9 @@ archive_file() {
     cmp -s -- "${source_file}" "${destination}" || media_die "published archive differs from source"
     # shellcheck disable=SC2310
     media_source_unchanged "${source_file}" || media_die "source changed before archival completed"
+    current_stat=$(stat -c '%d:%i:%s:%y:%z' -- "${mp4_file}") || media_die "cannot recheck MP4"
+    [[ ! -L ${mp4_file} && ${reference_stat} == "${current_stat}" ]] ||
+        media_die "reference MP4 changed during archival"
     rm -- "${source_file}" || media_die "archive verified but source could not be removed"
     media_discard_output
     media_log INFO "Archived: ${relative_path}"
@@ -117,6 +127,7 @@ for command_name in find realpath; do
 done
 
 if [[ ${DRY_RUN} != 1 ]]; then
+    trap cleanup EXIT
     for command_name in ffmpeg ffprobe python3 stat cmp cp chown chmod touch mktemp; do
         media_require_command "${command_name}"
     done

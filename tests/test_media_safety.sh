@@ -7,6 +7,18 @@ MEDIA_DIR="${REPO_ROOT}/src/scripts/media"
 TEST_TMP="$(mktemp -d)"
 trap 'rm -rf -- "${TEST_TMP}"' EXIT
 export MEDIA_ENV_FILE=/nonexistent MEDIA_VIDEO_PRESET=ultrafast MEDIA_IDET_FRAMES=20
+mkdir -- "${TEST_TMP}/empty" "${TEST_TMP}/outside" "${TEST_TMP}/keep"
+touch "${TEST_TMP}/outside/marker" "${TEST_TMP}/keep/marker"
+for command in archive_source_files convert_to_mp4 fix_corrupt_images standardize_mp4; do
+    TEMP_DIR="${TEST_TMP}/outside" MEDIA_OUTPUT_DIR="${TEST_TMP}/keep" \
+        "${MEDIA_DIR}/${command}.sh" --check-config
+    [[ -f "${TEST_TMP}/outside/marker" && -f "${TEST_TMP}/keep/marker" ]]
+done
+TEMP_DIR="${TEST_TMP}/outside" MEDIA_OUTPUT_DIR="${TEST_TMP}/keep" \
+    "${MEDIA_DIR}/archive_source_files.sh" --dry-run "${TEST_TMP}/empty" "${TEST_TMP}/archive"
+[[ -f "${TEST_TMP}/outside/marker" && -f "${TEST_TMP}/keep/marker" ]]
+if MEDIA_SOURCE_EXTENSIONS=MP4 "${MEDIA_DIR}/archive_source_files.sh" --check-config; then exit 1; fi
+
 for command_name in ffmpeg ffprobe python3; do
     command -v "${command_name}" >/dev/null || exit 77
 done

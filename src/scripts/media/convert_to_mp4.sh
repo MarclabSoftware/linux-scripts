@@ -7,6 +7,7 @@
 # transcoded to H.264/AAC. Interlacing is detected before transcoding.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -27,10 +28,7 @@ source "${MEDIA_SCRIPT_DIR}/media_common.sh"
 media_initialize
 
 declare -a find_args=()
-TEMP_DIR=""
 FAILURES=0
-
-trap cleanup EXIT
 
 validate_config() {
     media_source_patterns find_args
@@ -110,6 +108,7 @@ for command_name in ffmpeg ffprobe python3 find sed stat cmp; do
 done
 
 target_dir="$(cd -- "$1" && pwd)"
+trap cleanup EXIT
 TEMP_DIR="$(media_make_temp_dir convert_to_mp4)"
 
 media_log INFO "Scanning ${target_dir}"

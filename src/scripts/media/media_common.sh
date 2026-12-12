@@ -33,6 +33,11 @@ media_load_environment() {
 media_initialize() {
     media_load_environment
 
+    # Only successful allocations in this process may arm the EXIT cleanup.
+    TEMP_DIR=""
+    MEDIA_OUTPUT_DIR=""
+    MEDIA_OUTPUT_FILE=""
+
     MEDIA_LOG_FILE="${MEDIA_LOG_FILE:-}"
     MEDIA_TEMP_ROOT="${MEDIA_TEMP_ROOT:-${TMPDIR:-/tmp}}"
     [[ -z ${MEDIA_LOG_FILE} || ${MEDIA_LOG_FILE} == /* ]] ||
@@ -72,6 +77,7 @@ media_source_patterns() {
     patterns=()
     for extension in "${extensions[@]}"; do
         [[ ${extension} =~ ^[A-Za-z0-9]+$ ]] || media_die "invalid source extension: ${extension}"
+        [[ ${extension,,} != mp4 ]] || media_die "MP4 cannot be its own archive reference"
         ((${#patterns[@]} == 0)) || patterns+=(-o)
         patterns+=(-iname "*.${extension}")
     done
@@ -115,13 +121,6 @@ media_existing_mp4() {
     printf '%s\n' "${found}"
 }
 
-# Probes preserve one result per stream. Selectors default to the first video.
-codec_name() {
-    ffprobe -v error -select_streams "${2:-v:0}" \
-        -show_entries stream=codec_name \
-        -of default=noprint_wrappers=1:nokey=1 "$1"
-}
-
 idet_count() {
     local label="$1" output="$2" count
     count="$(sed -nE "s/.*${label}:[[:space:]]*([0-9]+).*/\\1/p" <<<"${output}")" || return
@@ -157,15 +156,37 @@ detect_filter() {
 # of disappearing silently; text subtitles are converted to MP4 timed text.
 # The caller validates VIDEO_CRF, VIDEO_PRESET and AUDIO_BITRATE.
 media_mp4_options() {
-    local input_file="$1" codecs codec filter_chain index
-    local input_format
+    local input_file="$1" codec filter_chain index line field kind metadata input_format=''
+    local -a videos=() audios=() subtitles=() fields=()
     local -n output_options="$2"
+
+    # One metadata scan per input. Type-local array order matches ffmpeg's stream indices.
+    metadata="$(ffprobe -v error -show_entries stream=codec_type,codec_name:format=format_name \
+        -of compact=p=0:nk=0 "${input_file}")" || return 2
+    while IFS= read -r line; do
+        kind=''
+        codec=unknown
+        IFS='|' read -ra fields <<<"${line}"
+        for field in "${fields[@]}"; do
+            case "${field}" in
+                format_name=*) input_format="${field#*=}" ;;
+                codec_name=*) codec="${field#*=}" ;;
+                codec_type=*) kind="${field#*=}" ;;
+                *) ;;
+            esac
+        done
+        case "${kind}" in
+            video) videos+=("${codec}") ;;
+            audio) audios+=("${codec}") ;;
+            subtitle) subtitles+=("${codec}") ;;
+            *) ;;
+        esac
+    done <<<"${metadata}"
+    ((${#videos[@]})) || return 2
 
     # A damaged AVI header can be probed as raw MJPEG at an invented 25 fps.
     # Require the real container instead of publishing a plausible wrong-speed MP4.
     if [[ ${input_file,,} == *.avi ]]; then
-        input_format="$(ffprobe -v error -show_entries format=format_name \
-            -of default=noprint_wrappers=1:nokey=1 "${input_file}")" || return
         if [[ ${input_format} != avi ]]; then
             media_log ERROR "AVI container not recognized; manual inspection required: ${input_file}"
             return 1
@@ -174,10 +195,8 @@ media_mp4_options() {
 
     MEDIA_DOUBLE_RATE_STREAMS=()
     output_options=(-map 0 -c copy -map_metadata 0 -map_chapters 0 -movflags +faststart+use_metadata_tags)
-    codecs="$(codec_name "${input_file}" v)" || return
-    [[ -n ${codecs} ]] || return 1
     index=0
-    while IFS= read -r codec; do
+    for codec in "${videos[@]}"; do
         case "${codec}" in
             h264 | hevc | av1) ;;
             *)
@@ -190,22 +209,20 @@ media_mp4_options() {
                 ;;
         esac
         ((index += 1))
-    done <<<"${codecs}"
+    done
 
     # MP4 can contain PCM or AC3 that browsers cannot play reliably.
-    codecs="$(codec_name "${input_file}" a)" || return
     index=0
-    while IFS= read -r codec; do
+    for codec in "${audios[@]}"; do
         # shellcheck disable=SC2154
         case "${codec}" in
             '' | aac | mp3) ;;
             *) output_options+=(-c:a:"${index}" aac -b:a:"${index}" "${AUDIO_BITRATE}") ;;
         esac
         ((index += 1))
-    done <<<"${codecs}"
-    codecs="$(codec_name "${input_file}" s)" || return
+    done
     index=0
-    while IFS= read -r codec; do
+    for codec in "${subtitles[@]}"; do
         case "${codec}" in
             subrip | ass | ssa | webvtt | text)
                 output_options+=(-c:s:"${index}" mov_text)
@@ -213,7 +230,7 @@ media_mp4_options() {
             *) ;;
         esac
         ((index += 1))
-    done <<<"${codecs}"
+    done
 }
 
 # Full counts/timelines supplement stream preservation and strict output decoding.

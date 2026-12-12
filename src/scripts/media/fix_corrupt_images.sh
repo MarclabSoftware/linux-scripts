@@ -7,6 +7,7 @@
 # FILE.CORRUPT; unrepaired files can be renamed to FILE.BROKEN.
 
 set -Eeuo pipefail
+shopt -s inherit_errexit
 IFS=$'\n\t'
 umask 077
 
@@ -29,13 +30,10 @@ media_initialize
 
 KEEP_ORIGINAL="${MEDIA_KEEP_CORRUPT_ORIGINAL:-1}"
 MARK_UNREPAIRABLE="${MEDIA_MARK_UNREPAIRABLE:-0}"
-TEMP_DIR=""
 TOTAL=0
 CORRUPT=0
 REPAIRED=0
 FAILED=0
-
-trap cleanup EXIT
 
 validate_config() {
     media_validate_boolean MEDIA_KEEP_CORRUPT_ORIGINAL "${KEEP_ORIGINAL}"
@@ -138,6 +136,7 @@ for command_name in ffmpeg find stat cmp; do
 done
 
 target_dir="$(cd -- "$1" && pwd)"
+trap cleanup EXIT
 TEMP_DIR="$(media_make_temp_dir fix_corrupt_images)"
 media_log INFO "Scanning ${target_dir}"
 file_list="${TEMP_DIR}/files"
