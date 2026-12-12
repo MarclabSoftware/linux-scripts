@@ -26,28 +26,24 @@ fi
 process_device() {
     local sysdevpath="$1"
     local syspath="${sysdevpath%/dev}"
-    local devname
-    local properties
-
-    devname=$(udevadm info -q name -p "${syspath}") || return
-
-    # Skip bus devices
-    [[ ${devname} == bus/* ]] && return
-
-    # Get properties in a single call
-    properties=$(udevadm info -q property --export -p "${syspath}") || return
-
-    local serial
-    serial=$(grep '^ID_SERIAL=' <<<"${properties}" | cut -d= -f2-)
-
-    # Skip if no serial number is found
-    [[ -z ${serial} ]] && return
-
-    printf '/dev/%s - %s\n' "${devname}" "${serial}"
+    local devname='' serial='' properties property
+    properties=$(udevadm info -q property -p "${syspath}") || return
+    while IFS= read -r property; do
+        case "${property}" in
+            DEVNAME=*) devname=${property#*=} ;;
+            ID_SERIAL=*) serial=${property#*=} ;;
+            *) ;;
+        esac
+    done <<<"${properties}"
+    [[ ${devname} == /dev/* && ${devname} != /dev/bus/* && -n ${serial} ]] || return 0
+    printf '%s - %s\n' "${devname}" "${serial}"
 }
 
 export -f process_device
 
+shopt -s nullglob
+buses=(/sys/bus/usb/devices/usb*/)
+((${#buses[@]})) || exit 0
 parallel_jobs=$(nproc)
-find /sys/bus/usb/devices/usb*/ -name dev -print0 |
+find "${buses[@]}" -name dev -print0 |
     xargs -0 -r -I {} -P "${parallel_jobs}" bash -c 'process_device "$@"' _ {}
