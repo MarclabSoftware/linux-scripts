@@ -261,11 +261,20 @@ Select only the work needed during development; selectors can be combined:
 ./check.sh --static
 ./check.sh --tests
 ./check.sh --static --tests
+./check.sh --static --strict --tracked-only
+./check.sh --tests --strict --tracked-only
 ./check.sh --secrets
 ```
 
-`--static` needs ShellCheck, shfmt, Dash, checkbashisms, Git, Ruff and udevadm with the verify command. Tests check their
-own tool requirements, including FFmpeg/ffprobe, Python 3, OpenSSL, SQLite,
+`--tracked-only` limits file discovery to Git's index. Run in a clean checkout
+for complete isolation, as scripts can still load their dependencies. It cannot
+be combined with `--secrets`. With no selector, either modifier selects static
+checks. `--strict` adds shfmt simplification, Ruff preview, mypy strict and ty with every diagnostic
+treated as an error. When running tests it also fails on any skip.
+
+`--static` needs ShellCheck, shfmt, Dash, checkbashisms, Git, Python 3, AWK,
+Ruff and udevadm with the verify command. Tests check their
+own tool requirements, including inotify-tools, FFmpeg/ffprobe, Python 3, OpenSSL, SQLite,
 rsync and systemd-analyze where used. `--secrets` needs Gitleaks and intentionally
 reads committable files, staged changes and Git history. Omit that selector when
 history or potentially private content is outside the review scope; neither
@@ -288,7 +297,11 @@ its modules (`test_init_*.sh`), and the standalone scripts (`test_*.sh`).
 
 Static checks include strict ShellCheck (`--severity=style --enable=all`), shfmt,
 shell syntax, executable modes, ShellCheck on example environments, Ruff lint (all rule families with the documented exceptions in `ruff.toml`) and
-format checks for Python, and native udev rule validation. Unit tests parse
+format checks for Python, compilation with warnings as errors, import checks
+for Python heredocs (use the quoted `PY` delimiter) and native udev verification.
+The strict reference run used ShellCheck 0.12.0, shfmt 3.14.1, checkbashisms
+2.26.18, Ruff 0.17.6, mypy 2.4.1, ty 1.4.0, Python 3.14.10 and systemd 262.2.
+Repeat with deployment versions before a release. Unit tests parse
 systemd units in a synthetic installation with dependency warnings treated as errors.
 
 Provisioning tests that need a temporary directory source `tests/init_fixture.sh`.

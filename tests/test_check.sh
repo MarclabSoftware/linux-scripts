@@ -16,6 +16,11 @@ printf '%s\n' '#!/bin/sh' 'exit 0' >"${TEST_TMP}/tests/test_a.sh"
 printf '%s\n' '#!/bin/sh' 'exit 77' >"${TEST_TMP}/tests/test_b.sh"
 PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --tests >"${TEST_TMP}/output"
 grep -qxF 'Tests: 1 passed, 0 failed, 1 skipped' "${TEST_TMP}/output"
+if PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --tests --strict >"${TEST_TMP}/output" 2>&1; then
+    printf 'strict check ignored a skipped test\n' >&2
+    exit 1
+fi
+grep -qxF 'Tests: 1 passed, 0 failed, 1 skipped' "${TEST_TMP}/output"
 printf '%s\n' '#!/bin/sh' 'exit 23' >"${TEST_TMP}/tests/test_a.sh"
 printf '%s\n' '#!/bin/sh' 'exit 0' >"${TEST_TMP}/tests/test_c.sh"
 if PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --tests >"${TEST_TMP}/output" 2>&1; then
@@ -47,6 +52,9 @@ cat >"${TEST_TMP}/bin/git" <<'MOCK'
 case "$1" in
     rev-parse) exit 0 ;;
     ls-files)
+        case "$*" in
+            *--others*) [ "${TRACKED_TEST:-0}" != 1 ] || exit 32 ;;
+        esac
         case "$2" in
             -s) exit 0 ;;
         esac
@@ -79,6 +87,8 @@ MOCK
 chmod 0755 -- "${TEST_TMP}/bin/git"
 PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --static >"${TEST_TMP}/output"
 grep -qxF 'Selected checks passed' "${TEST_TMP}/output"
+TRACKED_TEST=1 PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --static --tracked-only >"${TEST_TMP}/output"
+if bash "${TEST_TMP}/check.sh" --tracked-only --secrets >/dev/null 2>&1; then exit 1; fi
 for failure in scripts examples python rules all; do
     selector=--static
     [[ ${failure} != all ]] || selector=--secrets

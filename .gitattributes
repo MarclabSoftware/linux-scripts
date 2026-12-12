@@ -12,3 +12,7 @@ README.md text eol=lf
 *.service text eol=lf
 *.timer text eol=lf
 *.json text eol=lf
+*.path text eol=lf
+*.py text eol=lf
+*.example text eol=lf
+*.toml text eol=lf

@@ -1,6 +1,14 @@
 root = true
 
-[*.sh]
+[*]
+end_of_line = lf
+insert_final_newline = true
+
+[*.{sh,env.example}]
 indent_style = space
 indent_size = 4
 switch_case_indent = true
+
+[*.py]
+indent_style = space
+indent_size = 4

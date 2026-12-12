@@ -26,6 +26,10 @@ for script in "${TEST_TMP}/scripts/"{,media/}*.{sh,py}; do
     else
         continue # Sourced Bash libraries have no CLI.
     fi
+    grep -Fq -- "${script##*/}" "${REPO_ROOT}/src/scripts/README.md" || {
+        printf 'Undocumented command %s\n' "${script##*/}" >&2
+        exit 1
+    }
     for option in -h --help; do
         if ! env -i HOME="${TEST_TMP}/home" PATH="${PATH}" "${command[@]}" "${option}" >"${TEST_TMP}/help" 2>"${TEST_TMP}/error" ||
             ! grep -qi 'usage:' "${TEST_TMP}/help" || [[ -s ${TEST_TMP}/error ]]; then
