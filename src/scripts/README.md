@@ -227,8 +227,9 @@ restrictions remain important until the first successful run. See the
 
 No NAT is generated here. Docker owns container NAT; a VPN exit can load the
 separate `wireguard_nat.nft.example` from its lifecycle hooks. That example
-matches the incoming tunnel, outgoing uplink and VPN source prefixes; NAT66 is
-limited to ULA sources. Adapt it to the host's actual routing.
+matches the incoming tunnel and outgoing uplink. IPv4 has no source-prefix
+restriction. IPv6 matches all ULA sources (`fc00::/7`). Set the source ranges
+in the example to the actual tunnel prefixes before deployment.
 
 Offload requires candidate interfaces (`IP_BLOCKER_FLOWTABLE_INTERFACES`) and
 trusted **initiating** interfaces (`IP_BLOCKER_FLOWTABLE_TRUSTED_INTERFACES`).

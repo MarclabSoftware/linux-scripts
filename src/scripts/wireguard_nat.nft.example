@@ -5,6 +5,9 @@
 # Requires nftables with the idempotent `destroy` command.
 define vpn_if = "wg0"
 define uplink = "eth0"
+# Preserve the original scope until the operator supplies tunnel prefixes.
+define vpn_v4 = 0.0.0.0/0
+define vpn_v6 = fc00::/7
 
 # Idempotent, atomic update of this VPN's NAT only. Never flush the ruleset.
 add table inet wg0_nat
@@ -12,7 +15,7 @@ flush table inet wg0_nat
 table inet wg0_nat {
     chain postrouting {
         type nat hook postrouting priority srcnat - 1; policy accept;
-        iifname $vpn_if oifname $uplink meta nfproto ipv4 counter masquerade
-        iifname $vpn_if oifname $uplink ip6 saddr fc00::/7 counter masquerade
+        iifname $vpn_if oifname $uplink ip saddr $vpn_v4 counter masquerade
+        iifname $vpn_if oifname $uplink ip6 saddr $vpn_v6 counter masquerade
     }
 }
