@@ -51,7 +51,7 @@ MEDIA_ENV_FILE=/nonexistent MEDIA_LOG_FILE="${TEST_DIR}/dry-logs/run.log" TMPDIR
     "${scan_dir}" "${archive_dir}" >/dev/null
 [[ -f "${scan_dir}/nested/video.avi" ]]
 [[ ! -e "${archive_dir}/nested/video.avi" ]]
-[[ ! -e "${archive_dir}" && ! -e "${TEST_DIR}/dry-logs" && ! -e "${TEST_DIR}/unused-temp" ]]
+[[ ! -e ${archive_dir} && ! -e "${TEST_DIR}/dry-logs" && ! -e "${TEST_DIR}/unused-temp" ]]
 
 # A filename match alone must not permit moving the master.
 if MEDIA_ENV_FILE=/nonexistent "${MEDIA_DIR}/archive_source_files.sh" \
@@ -59,7 +59,7 @@ if MEDIA_ENV_FILE=/nonexistent "${MEDIA_DIR}/archive_source_files.sh" \
     printf 'archiver accepted an invalid matching MP4\n' >&2
     exit 1
 fi
-[[ -f "${scan_dir}/nested/video.avi" && ! -e "${archive_dir}" ]]
+[[ -f "${scan_dir}/nested/video.avi" && ! -e ${archive_dir} ]]
 ffmpeg -nostdin -hide_banner -v error -y \
     -f lavfi -i testsrc=size=32x32:rate=5:duration=1 \
     -c:v mpeg4 -pix_fmt yuv420p -threads 1 "${scan_dir}/nested/video.avi"
@@ -79,7 +79,7 @@ MEDIA_ENV_FILE=/nonexistent \
     "${scan_dir}" "${archive_dir}" >/dev/null
 [[ -f "${scan_dir}/nested/video.avi" ]]
 archived_hash="$(sha256sum <"${archive_dir}/nested/video.avi")"
-[[ "${archived_hash}" == "${source_hash}" ]]
+[[ ${archived_hash} == "${source_hash}" ]]
 
 mkdir -- "${TEST_DIR}/bin"
 printf '#!/usr/bin/env bash\nexit 23\n' >"${TEST_DIR}/bin/find"

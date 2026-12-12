@@ -88,7 +88,7 @@ if grep -Eq 'tcp_(fastopen|keepalive|rfc1337|slow_start_after_idle)|ip_local_por
     exit 1
 fi
 config_mode="$(stat -c '%a' -- "${config_file}")"
-[[ "${config_mode}" == 644 ]]
+[[ ${config_mode} == 644 ]]
 grep -qxF "sysctl --load=${config_file}" "${command_log}"
 
 for legacy_name in \

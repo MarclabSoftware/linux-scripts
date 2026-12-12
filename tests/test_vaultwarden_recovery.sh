@@ -151,23 +151,23 @@ expect_restore_failure() {
 
 for mode in receive_error receive_running receive_stopped receive_unlisted; do
     prepare_case "${mode}" "${mode}"
-    [[ "${mode}" != receive_stopped ]] || PREVIOUS_RUNNING=false
-    [[ "${mode}" != receive_unlisted ]] || touch "${snapshot}/data/unlisted"
+    [[ ${mode} != receive_stopped ]] || PREVIOUS_RUNNING=false
+    [[ ${mode} != receive_unlisted ]] || touch "${snapshot}/data/unlisted"
     tar -C "${snapshot}" -czf "${PROBE_ROOT}/snapshot.tar.gz" SNAPSHOT_ID SHA256SUMS data
     rm -rf -- "${VAULTWARDEN_BACKUP_ROOT}/snapshots" "${VAULTWARDEN_BACKUP_ROOT}/latest"
     status=0
     "${REPO_ROOT}/src/scripts/vaultwarden_backup_receive.sh" \
         <"${PROBE_ROOT}/snapshot.tar.gz" >"${PROBE_ROOT}/output" 2>&1 || status=$?
-    if [[ "${mode}" == receive_unlisted ]]; then
+    if [[ ${mode} == receive_unlisted ]]; then
         ((status != 0))
-        [[ ! -e "${snapshot}" ]]
+        [[ ! -e ${snapshot} ]]
         grep -Fq "checksum verification failed" "${PROBE_ROOT}/output"
-    elif [[ "${mode}" == receive_error ]]; then
+    elif [[ ${mode} == receive_error ]]; then
         ((status != 0))
     else
         ((status == 0))
     fi
-    if [[ "${mode}" == receive_stopped ]]; then
+    if [[ ${mode} == receive_stopped ]]; then
         grep -qxF new "${VAULTWARDEN_STANDBY_MOUNT}/data/generation"
     else
         grep -qxF old "${VAULTWARDEN_STANDBY_MOUNT}/data/generation"
@@ -201,14 +201,14 @@ grep -qxF stopped "${PROBE_ROOT}/state"
 prepare_case initially_missing start_error false
 rm -rf -- "${VAULTWARDEN_DATA_DIR}"
 expect_restore_failure
-[[ ! -e "${VAULTWARDEN_DATA_DIR}" ]]
+[[ ! -e ${VAULTWARDEN_DATA_DIR} ]]
 grep -qxF stopped "${PROBE_ROOT}/state"
 
 for mode in rollback_stop_error rollback_up_error rollback_inspect_error rollback_move_error; do
     prepare_case "${mode}" "${mode}"
     expect_restore_failure
     grep -Fq 'rollback failed; recovery files retained' "${PROBE_ROOT}/output"
-    if [[ "${mode}" == rollback_stop_error || "${mode}" == rollback_move_error ]]; then
+    if [[ ${mode} == rollback_stop_error || ${mode} == rollback_move_error ]]; then
         previous_files=("${VAULTWARDEN_DATA_DIR%/*}"/.live.restore.*/previous/generation)
         grep -qxF old "${previous_files[0]}"
     else

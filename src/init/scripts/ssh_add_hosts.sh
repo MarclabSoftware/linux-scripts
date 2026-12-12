@@ -11,7 +11,7 @@ validateSSHKnownHostsConfiguration() {
     checkConfig "CONFIG_SSH_KNOWN_HOSTS_FILE" || return 1
     # shellcheck disable=SC2154
     source_file="${CONFIG_SSH_KNOWN_HOSTS_FILE}"
-    [[ "${source_file}" == /* && -r "${source_file}" ]] || {
+    [[ ${source_file} == /* && -r ${source_file} ]] || {
         printf '%s\n' \
             'CONFIG_SSH_KNOWN_HOSTS_FILE must be an absolute readable file' >&2
         return 1
@@ -32,7 +32,7 @@ addSSHHosts() {
     local merged_file
 
     validateSSHKnownHostsConfiguration || return
-    if [[ -e "${target_file}" ]]; then
+    if [[ -e ${target_file} ]]; then
         merged_file="$(mktemp)" || return
         if ! awk '!seen[$0]++' \
             "${target_file}" "${source_file}" >"${merged_file}" ||

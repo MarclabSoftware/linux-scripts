@@ -20,13 +20,13 @@ validateFstrimConfiguration() {
         printf 'CONFIG_FSTRIM_USB_UNMAP_IDS must be an indexed Bash array\n' >&2
         return 1
     }
-    [[ "${declaration}" == "declare -a "* ]] || {
+    [[ ${declaration} == "declare -a "* ]] || {
         printf 'CONFIG_FSTRIM_USB_UNMAP_IDS must be an indexed Bash array\n' >&2
         return 1
     }
 
     for device_id in "${CONFIG_FSTRIM_USB_UNMAP_IDS[@]}"; do
-        [[ "${device_id}" =~ ^[[:xdigit:]]{4}:[[:xdigit:]]{4}$ ]] || {
+        [[ ${device_id} =~ ^[[:xdigit:]]{4}:[[:xdigit:]]{4}$ ]] || {
             printf 'Invalid USB UNMAP ID: %s (expected VVVV:PPPP)\n' \
                 "${device_id:-<empty>}" >&2
             return 1
@@ -47,7 +47,7 @@ configureFstrim() {
         '# Force UNMAP only for USB storage bridges verified by the administrator.'
     )
 
-    [[ -z "${root}" || "${root}" == /* ]] || {
+    [[ -z ${root} || ${root} == /* ]] || {
         printf 'configureFstrim: test root must be absolute\n' >&2
         return 2
     }
@@ -67,18 +67,18 @@ configureFstrim() {
         done
         printf '%s\n' "${rules[@]}" | installConfigFile "${rules_file}"
         rules_changed=true
-    elif [[ -e "${rules_file}" || -L "${rules_file}" ]]; then
+    elif [[ -e ${rules_file} || -L ${rules_file} ]]; then
         rm -f -- "${rules_file}"
         rules_changed=true
     fi
 
     # Remove only the rule produced by the superseded module.
-    if [[ -e "${legacy_rules_file}" || -L "${legacy_rules_file}" ]]; then
+    if [[ -e ${legacy_rules_file} || -L ${legacy_rules_file} ]]; then
         rm -f -- "${legacy_rules_file}"
         rules_changed=true
     fi
 
-    if [[ "${rules_changed}" == true ]]; then
+    if [[ ${rules_changed} == true ]]; then
         checkCommand udevadm
         udevadm control --reload-rules
     fi

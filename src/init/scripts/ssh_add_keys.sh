@@ -9,7 +9,7 @@ validateSSHPublicKey() {
     local public_key="$1"
     local owner="$2"
 
-    [[ -n "${public_key}" ]] || return 0
+    [[ -n ${public_key} ]] || return 0
     if ! printf '%s\n' "${public_key}" |
         ssh-keygen -l -f - >/dev/null 2>&1; then
         printf 'Invalid SSH public key configured for %s\n' "${owner}" >&2
@@ -22,7 +22,7 @@ validateSSHKeyConfiguration() {
         printf 'ssh-keygen command not found\n' >&2
         return 1
     }
-    [[ -n "${CONFIG_SSH_KEY_USER:-}" || -n "${CONFIG_SSH_KEY_ROOT:-}" ]] || {
+    [[ -n ${CONFIG_SSH_KEY_USER:-} || -n ${CONFIG_SSH_KEY_ROOT:-} ]] || {
         printf 'At least one SSH public key must be configured\n' >&2
         return 1
     }
@@ -40,15 +40,15 @@ installSSHPublicKey() {
     local destination="${ssh_dir}/authorized_keys"
     local temporary
 
-    [[ -n "${public_key}" ]] || return 0
-    [[ ! -L "${ssh_dir}" && ! -L "${destination}" ]] || {
+    [[ -n ${public_key} ]] || return 0
+    [[ ! -L ${ssh_dir} && ! -L ${destination} ]] || {
         printf 'Refusing symbolic SSH path for %s\n' "${owner}" >&2
         return 1
     }
 
     install -d -o "${owner}" -g "${group}" -m 0700 -- "${ssh_dir}" || return
-    if [[ -e "${destination}" ]]; then
-        [[ -f "${destination}" ]] || {
+    if [[ -e ${destination} ]]; then
+        [[ -f ${destination} ]] || {
             printf 'authorized_keys is not a regular file: %s\n' \
                 "${destination}" >&2
             return 1
@@ -61,7 +61,7 @@ installSSHPublicKey() {
     fi
 
     temporary="$(mktemp -- "${ssh_dir}/.authorized_keys.XXXXXX")" || return
-    if [[ -e "${destination}" ]]; then
+    if [[ -e ${destination} ]]; then
         if ! awk '1' "${destination}" >"${temporary}"; then
             rm -f -- "${temporary}"
             return 1

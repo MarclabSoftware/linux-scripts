@@ -16,8 +16,8 @@ media_load_environment() {
     local env_file="${MEDIA_ENV_FILE:-${MEDIA_SCRIPT_DIR}/media_tools.env}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         media_die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -35,9 +35,9 @@ media_initialize() {
 
     MEDIA_LOG_FILE="${MEDIA_LOG_FILE:-}"
     MEDIA_TEMP_ROOT="${MEDIA_TEMP_ROOT:-${TMPDIR:-/tmp}}"
-    [[ -z "${MEDIA_LOG_FILE}" || "${MEDIA_LOG_FILE}" == /* ]] ||
+    [[ -z ${MEDIA_LOG_FILE} || ${MEDIA_LOG_FILE} == /* ]] ||
         media_die "MEDIA_LOG_FILE must be empty or an absolute path"
-    [[ "${MEDIA_TEMP_ROOT}" == /* ]] ||
+    [[ ${MEDIA_TEMP_ROOT} == /* ]] ||
         media_die "MEDIA_TEMP_ROOT must be an absolute path"
 }
 
@@ -48,14 +48,14 @@ media_configure_encoder() {
     VIDEO_PRESET="${MEDIA_VIDEO_PRESET:-veryslow}"
     AUDIO_BITRATE="${MEDIA_AUDIO_BITRATE:-320k}"
     IDET_FRAMES="${MEDIA_IDET_FRAMES:-200}"
-    if [[ ! "${VIDEO_CRF}" =~ ^[0-9]+$ ]] || ((10#${VIDEO_CRF} > 51)); then
+    if [[ ! ${VIDEO_CRF} =~ ^[0-9]+$ ]] || ((10#${VIDEO_CRF} > 51)); then
         media_die "MEDIA_VIDEO_CRF must be an integer from 0 to 51"
     fi
-    [[ -n "${VIDEO_PRESET}" && "${VIDEO_PRESET}" != *[[:space:]]* ]] ||
+    [[ -n ${VIDEO_PRESET} && ${VIDEO_PRESET} != *[[:space:]]* ]] ||
         media_die "MEDIA_VIDEO_PRESET must be non-empty and contain no whitespace"
-    [[ "${AUDIO_BITRATE}" =~ ^[1-9][0-9]*[kKmM]?$ ]] ||
+    [[ ${AUDIO_BITRATE} =~ ^[1-9][0-9]*[kKmM]?$ ]] ||
         media_die "MEDIA_AUDIO_BITRATE must be a positive FFmpeg bitrate"
-    [[ "${IDET_FRAMES}" =~ ^[1-9][0-9]*$ ]] ||
+    [[ ${IDET_FRAMES} =~ ^[1-9][0-9]*$ ]] ||
         media_die "MEDIA_IDET_FRAMES must be a positive integer"
 }
 
@@ -83,7 +83,7 @@ media_log() {
     local message
     message="$(printf '[%(%Y-%m-%d %H:%M:%S)T] [%s] %s' -1 "${level}" "$*")"
     printf '%s\n' "${message}" >&2
-    if [[ -n "${MEDIA_LOG_FILE}" ]]; then
+    if [[ -n ${MEDIA_LOG_FILE} ]]; then
         [[ -d "${MEDIA_LOG_FILE%/*}/" ]] || mkdir -p -- "${MEDIA_LOG_FILE%/*}/" || return
         printf '%s\n' "${message}" >>"${MEDIA_LOG_FILE}"
     fi
@@ -104,14 +104,14 @@ media_make_temp_dir() {
 media_existing_mp4() {
     local candidate found=""
     for candidate in "${1%.*}".[mM][pP]4; do
-        [[ -e "${candidate}" || -L "${candidate}" ]] || continue
-        if [[ -n "${found}" ]]; then
+        [[ -e ${candidate} || -L ${candidate} ]] || continue
+        if [[ -n ${found} ]]; then
             media_log ERROR "Multiple matching MP4 files; manual inspection required: $1"
             return 2
         fi
         found="${candidate}"
     done
-    [[ -n "${found}" ]] || return 1
+    [[ -n ${found} ]] || return 1
     printf '%s\n' "${found}"
 }
 
@@ -163,10 +163,10 @@ media_mp4_options() {
 
     # A damaged AVI header can be probed as raw MJPEG at an invented 25 fps.
     # Require the real container instead of publishing a plausible wrong-speed MP4.
-    if [[ "${input_file,,}" == *.avi ]]; then
+    if [[ ${input_file,,} == *.avi ]]; then
         input_format="$(ffprobe -v error -show_entries format=format_name \
             -of default=noprint_wrappers=1:nokey=1 "${input_file}")" || return
-        if [[ "${input_format}" != avi ]]; then
+        if [[ ${input_format} != avi ]]; then
             media_log ERROR "AVI container not recognized; manual inspection required: ${input_file}"
             return 1
         fi
@@ -175,7 +175,7 @@ media_mp4_options() {
     MEDIA_DOUBLE_RATE_STREAMS=()
     output_options=(-map 0 -c copy -map_metadata 0 -map_chapters 0 -movflags +faststart+use_metadata_tags)
     codecs="$(codec_name "${input_file}" v)" || return
-    [[ -n "${codecs}" ]] || return 1
+    [[ -n ${codecs} ]] || return 1
     index=0
     while IFS= read -r codec; do
         case "${codec}" in
@@ -186,7 +186,7 @@ media_mp4_options() {
                 output_options+=(-c:v:"${index}" libx264 -crf:v:"${index}" "${VIDEO_CRF}"
                     -preset:v:"${index}" "${VIDEO_PRESET}" -tune:v:"${index}" film
                     -filter:v:"${index}" "${filter_chain}" -fps_mode:v:"${index}" passthrough)
-                [[ "${filter_chain}" != bwdif=* ]] || MEDIA_DOUBLE_RATE_STREAMS+=(--double-video "${index}")
+                [[ ${filter_chain} != bwdif=* ]] || MEDIA_DOUBLE_RATE_STREAMS+=(--double-video "${index}")
                 ;;
         esac
         ((index += 1))
@@ -222,7 +222,7 @@ media_validate_streams() {
 }
 
 media_discard_output() {
-    [[ -z "${MEDIA_OUTPUT_DIR:-}" ]] || rm -rf -- "${MEDIA_OUTPUT_DIR}" || return
+    [[ -z ${MEDIA_OUTPUT_DIR:-} ]] || rm -rf -- "${MEDIA_OUTPUT_DIR}" || return
     MEDIA_OUTPUT_DIR=""
     MEDIA_OUTPUT_FILE=""
 }
@@ -235,15 +235,15 @@ media_prepare_output() {
     MEDIA_OUTPUT_DIR="$(mktemp -d -- "${1%/*}/.media-output.XXXXXX")" || return
     MEDIA_OUTPUT_FILE="${MEDIA_OUTPUT_DIR}/output.$2"
     MEDIA_SOURCE_FILE="${3:-$1}"
-    [[ -f "${MEDIA_SOURCE_FILE}" && ! -L "${MEDIA_SOURCE_FILE}" ]] || return 1
+    [[ -f ${MEDIA_SOURCE_FILE} && ! -L ${MEDIA_SOURCE_FILE} ]] || return 1
     MEDIA_SOURCE_STAT="$(stat -c '%d:%i:%s:%y:%z' -- "${MEDIA_SOURCE_FILE}")" || return
 }
 
 media_source_unchanged() {
     local current
-    [[ "$1" == "${MEDIA_SOURCE_FILE}" && -f "$1" && ! -L "$1" ]] || return 1
+    [[ $1 == "${MEDIA_SOURCE_FILE}" && -f $1 && ! -L $1 ]] || return 1
     current="$(stat -c '%d:%i:%s:%y:%z' -- "$1")" || return
-    [[ "${current}" == "${MEDIA_SOURCE_STAT}" ]]
+    [[ ${current} == "${MEDIA_SOURCE_STAT}" ]]
 }
 
 # media_publish_output SOURCE DEST [BACKUP]: publish only while the recorded
@@ -258,19 +258,19 @@ media_publish_output() {
     touch -r "${original}" "${MEDIA_OUTPUT_FILE}" || return
     chown --reference="${original}" -- "${MEDIA_OUTPUT_FILE}" || return
     chmod --reference="${original}" -- "${MEDIA_OUTPUT_FILE}" || return
-    if [[ -n "${backup}" ]]; then
-        [[ ! -e "${backup}" && ! -L "${backup}" ]] || return 1
+    if [[ -n ${backup} ]]; then
+        [[ ! -e ${backup} && ! -L ${backup} ]] || return 1
         cp --preserve=all -- "${original}" "${MEDIA_OUTPUT_DIR}/original" || return
         cmp -s -- "${original}" "${MEDIA_OUTPUT_DIR}/original" || return 1
         media_source_unchanged "${original}" || return 1
         mv -nT -- "${MEDIA_OUTPUT_DIR}/original" "${backup}" || return
         [[ ! -e "${MEDIA_OUTPUT_DIR}/original" ]] || return 1
     fi
-    if [[ "${destination}" == "${original}" ]]; then
+    if [[ ${destination} == "${original}" ]]; then
         mv -fT -- "${MEDIA_OUTPUT_FILE}" "${destination}" || return
     else
         mv -nT -- "${MEDIA_OUTPUT_FILE}" "${destination}" || return
-        [[ ! -e "${MEDIA_OUTPUT_FILE}" ]] || return 1
+        [[ ! -e ${MEDIA_OUTPUT_FILE} ]] || return 1
     fi
 }
 
@@ -278,13 +278,13 @@ media_publish_output() {
 cleanup() {
     local status=$?
     media_discard_output || status=1
-    [[ -z "${TEMP_DIR:-}" ]] || rm -rf -- "${TEMP_DIR}" || status=1
+    [[ -z ${TEMP_DIR:-} ]] || rm -rf -- "${TEMP_DIR}" || status=1
     return "${status}"
 }
 
 media_validate_boolean() {
     local name="$1"
     local value="$2"
-    [[ "${value}" == "0" || "${value}" == "1" ]] ||
+    [[ ${value} == "0" || ${value} == "1" ]] ||
         media_die "${name} must be 0 or 1"
 }

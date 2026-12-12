@@ -147,7 +147,7 @@ wait_for_job_slot_limit() {
 
 # Cleanup secure temporary directory on script exit
 cleanup() {
-    if [[ -n "${TEMP_DIR}" && -d "${TEMP_DIR}" ]]; then
+    if [[ -n ${TEMP_DIR} && -d ${TEMP_DIR} ]]; then
         rm -rf -- "${TEMP_DIR}"
     fi
     # The kernel releases descriptor 9 on exit, including after SIGKILL.
@@ -156,7 +156,7 @@ cleanup() {
 # Check for root, create secure temp dir, and setup traps
 setup_temp_dir_and_traps() {
     # 1. Check root
-    [[ "${EUID}" -ne 0 ]] && die "Please run as root/sudo"
+    [[ ${EUID} -ne 0 ]] && die "Please run as root/sudo"
 
     # 2. Acquire the kernel lock before creating mutable working state.
     command -v flock >/dev/null || die "Required command not found: flock"
@@ -167,7 +167,7 @@ setup_temp_dir_and_traps() {
     local lock_pid=""
     if [[ -f "${LOCK_DIR}/pid" ]]; then
         read -r lock_pid <"${LOCK_DIR}/pid" || true
-        if [[ "${lock_pid}" =~ ^[1-9][0-9]*$ ]] && kill -0 "${lock_pid}" 2>/dev/null; then
+        if [[ ${lock_pid} =~ ^[1-9][0-9]*$ ]] && kill -0 "${lock_pid}" 2>/dev/null; then
             die "An older script is still running (PID: ${lock_pid}). Aborting."
         fi
     fi
@@ -246,11 +246,11 @@ parse_arguments() {
         *) die "IP_BLOCKER_GEOBLOCK_IPV6 must be 0, 1, true or false" ;;
     esac
 
-    [[ "${IP_LIST_DIR}" == /* && "${LOCK_DIR}" == /* ]] ||
+    [[ ${IP_LIST_DIR} == /* && ${LOCK_DIR} == /* ]] ||
         die "list and lock directories must be absolute paths"
-    [[ "${NFT_TABLE_NAME}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+    [[ ${NFT_TABLE_NAME} =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
         die "IP_BLOCKER_NFT_TABLE_NAME is not a valid nftables identifier"
-    [[ -z "${IP_BLOCKER_NAT_INTERFACES:-}" ]] ||
+    [[ -z ${IP_BLOCKER_NAT_INTERFACES:-} ]] ||
         die "IP_BLOCKER_NAT_INTERFACES is retired. Move scoped VPN NAT to its own nftables config, then remove this setting."
 
     # These values enter nft syntax: accept interface names and a
@@ -259,11 +259,11 @@ parse_arguments() {
     local -a interface_patterns=()
     IFS=' ' read -r -a interface_patterns <<<"${FLOWTABLE_INTERFACES} ${FLOWTABLE_TRUSTED_INTERFACES}"
     for pattern in "${interface_patterns[@]}"; do
-        [[ "${pattern}" =~ ^[a-zA-Z0-9_.:-]+\*?$ && ${#pattern} -le 16 ]] ||
+        [[ ${pattern} =~ ^[a-zA-Z0-9_.:-]+\*?$ && ${#pattern} -le 16 ]] ||
             die "Invalid interface pattern: ${pattern}"
     done
 
-    [[ "${SSH_PORT}" =~ ^[0-9]{1,5}$ ]] ||
+    [[ ${SSH_PORT} =~ ^[0-9]{1,5}$ ]] ||
         die "SSH port must be a number between 1 and 65535"
     SSH_PORT=$((10#${SSH_PORT}))
     ((SSH_PORT >= 1 && SSH_PORT <= 65535)) ||
@@ -274,10 +274,10 @@ parse_arguments() {
     ALLOWED_COUNTRIES="${ALLOWED_COUNTRIES%%,}"
 
     # Validate country codes and every provider in advanced syntax.
-    if [[ "${ALLOWED_COUNTRIES}" == *":"* ]]; then
+    if [[ ${ALLOWED_COUNTRIES} == *":"* ]]; then
         # Advanced syntax (e.g., "ripe:IT,FR;ipdeny:CN")
         local adv_regex='^[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*(;[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*)*$'
-        if [[ ! "${ALLOWED_COUNTRIES}" =~ ${adv_regex} ]]; then
+        if [[ ! ${ALLOWED_COUNTRIES} =~ ${adv_regex} ]]; then
             die "Invalid advanced country syntax. Use format like 'provider:C1,C2;provider2:C3'"
         fi
 
@@ -289,18 +289,18 @@ parse_arguments() {
             provider="${provider,,}"
             [[ " ${ALLOWED_PROVIDERS[*]} " == *" ${provider} "* ]] ||
                 die "Invalid provider '${provider}'. Allowed: ${ALLOWED_PROVIDERS[*]}"
-            [[ "${provider}" != nirsoft || "${GEOBLOCK_IPV6}" == false ]] ||
+            [[ ${provider} != nirsoft || ${GEOBLOCK_IPV6} == false ]] ||
                 die "Provider 'nirsoft' is IPv4-only; disable IPv6 filtering or select another provider."
         done
     else
         # Simple syntax (e.g., "IT,FR,DE")
-        if [[ ! "${ALLOWED_COUNTRIES}" =~ ^[A-Za-z]{2}(,[A-Za-z]{2})*$ ]]; then
+        if [[ ! ${ALLOWED_COUNTRIES} =~ ^[A-Za-z]{2}(,[A-Za-z]{2})*$ ]]; then
             die "Country codes must be 2-letter ISO codes, comma-separated (e.g., IT,FR,DE)"
         fi
 
         [[ " ${ALLOWED_PROVIDERS[*]} " == *" ${GEO_IP_PROVIDER} "* ]] ||
             die "Invalid provider '${GEO_IP_PROVIDER}'. Allowed: ${ALLOWED_PROVIDERS[*]}"
-        [[ "${GEO_IP_PROVIDER}" != nirsoft || "${GEOBLOCK_IPV6}" == false ]] ||
+        [[ ${GEO_IP_PROVIDER} != nirsoft || ${GEOBLOCK_IPV6} == false ]] ||
             die "Provider 'nirsoft' is IPv4-only; disable IPv6 filtering or select another provider."
         log "INFO" "Using Geo-IP provider: ${GEO_IP_PROVIDER}"
     fi
@@ -318,7 +318,7 @@ check_installed_commands() {
     [[ ${#missing_commands[@]} -eq 0 ]] || die "Missing commands: ${missing_commands[*]}"
 
     # dig is required only when DNS_SERVERS is set (early-boot DNS override)
-    if [[ -n "${DNS_SERVERS:-}" ]] && ! command -v dig >/dev/null 2>&1; then
+    if [[ -n ${DNS_SERVERS:-} ]] && ! command -v dig >/dev/null 2>&1; then
         die "DNS_SERVERS is set but 'dig' (bind-tools/dnsutils) is not installed."
     fi
 
@@ -344,7 +344,7 @@ blocklist_cache_name_from_url() {
     normalized="${normalized##*@}"
     normalized="${normalized%%#*}"
     normalized="${normalized//[^A-Za-z0-9._-]/_}"
-    while [[ "${normalized}" == *"__"* ]]; do
+    while [[ ${normalized} == *"__"* ]]; do
         normalized="${normalized//__/_}"
     done
     normalized="${normalized##_}"
@@ -364,7 +364,7 @@ blocklist_cache_name_from_url() {
 
 # A remote index must contain at least one complete HTTP(S) source URL.
 blocklist_index_is_valid() {
-    [[ -s "$1" ]] || return 1
+    [[ -s $1 ]] || return 1
     awk '
         { sub(/\r$/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); if ($0 ~ /^(#|$)/) next }
         /^https?:\/\/[^[:space:]]+$/ { found = 1; next }
@@ -388,7 +388,7 @@ expand_interfaces() {
     IFS=' ' read -r -a patterns <<<"${input_patterns}"
     local pattern
     for pattern in "${patterns[@]}"; do
-        if [[ "${pattern}" == *"*"* ]]; then
+        if [[ ${pattern} == *"*"* ]]; then
             # Expand /sys/class/net using compgen to avoid word splitting.
             # We append '|| true' because if no matches are found, compgen returns 1,
             # which triggers the ERR trap in the subshell due to 'set -E'.
@@ -408,12 +408,12 @@ expand_interfaces() {
         fi
     done
 
-    if [[ "${include_bridge_ports}" == true ]]; then
+    if [[ ${include_bridge_ports} == true ]]; then
         # Fastpath bridge traversal needs the actual ports, not only br-*.
         # Ports added after this snapshot follow classic forwarding until the next refresh.
         for iface in "${expanded_list[@]}"; do
             for match in /sys/class/net/"${iface}"/brif/*; do
-                [[ -e "${match}" ]] || continue
+                [[ -e ${match} ]] || continue
                 expanded_list+=("${match##*/}")
             done
         done
@@ -421,7 +421,7 @@ expand_interfaces() {
 
     # Deduplicate while preserving discovery order, then join with commas.
     for iface in "${expanded_list[@]}"; do
-        [[ -n "${seen_ifaces[${iface}]:-}" ]] && continue
+        [[ -n ${seen_ifaces[${iface}]:-} ]] && continue
         seen_ifaces[${iface}]=1
         unique_list+=("${iface}")
     done
@@ -430,7 +430,7 @@ expand_interfaces() {
         joined+="${joined:+,}\"${iface}\""
     done
 
-    [[ -z "${joined}" ]] || printf '%s\n' "${joined}"
+    [[ -z ${joined} ]] || printf '%s\n' "${joined}"
     return 0
 }
 
@@ -461,7 +461,7 @@ download_blocklists() {
     workspace=$(mktemp -d -- "${TEMP_DIR}/block-refresh.XXXXXXXX") || return
     local staged_index="${workspace}/index"
     local cached_index="${BLOCK_LIST_FILE_NAME}"
-    [[ -e "${cached_index}" ]] || cached_index="${LEGACY_BLOCK_LIST_INDEX}"
+    [[ -e ${cached_index} ]] || cached_index="${LEGACY_BLOCK_LIST_INDEX}"
     # shellcheck disable=SC2310
     if ! curl -fsSL "${index_resolve_opts[@]}" --connect-timeout 10 --max-time 30 "${BLOCK_LIST_URL}" -o "${staged_index}" ||
         ! blocklist_index_is_valid "${staged_index}"; then
@@ -474,40 +474,40 @@ download_blocklists() {
         cp -- "${cached_index}" "${staged_index}" || return
     fi
 
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= read -r line || [[ -n ${line} ]]; do
         line="${line%$'\r'}"
         line="${line#"${line%%[![:space:]]*}"}"
         line="${line%"${line##*[![:space:]]}"}"
-        [[ -z "${line}" || "${line:0:1}" == "#" ]] && continue
+        [[ -z ${line} || ${line:0:1} == "#" ]] && continue
         urls+=("${line}")
     done <"${staged_index}"
 
     # 2. Parse additional manual blocklist sources (canonical path first).
-    if [[ -f "${MANUAL_BLOCK_SOURCES_FILE}" ]]; then
+    if [[ -f ${MANUAL_BLOCK_SOURCES_FILE} ]]; then
         log "INFO" "Adding manual blocklist sources from ${MANUAL_BLOCK_SOURCES_FILE}"
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= read -r line || [[ -n ${line} ]]; do
             line="${line%$'\r'}"
             line="${line#"${line%%[![:space:]]*}"}"
             line="${line%"${line##*[![:space:]]}"}"
-            [[ -z "${line}" || "${line:0:1}" == "#" ]] && continue
+            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
             urls+=("${line}")
         done <"${MANUAL_BLOCK_SOURCES_FILE}"
     fi
 
-    if [[ -f "${LEGACY_MANUAL_BLOCK_SOURCES_FILE}" ]]; then
+    if [[ -f ${LEGACY_MANUAL_BLOCK_SOURCES_FILE} ]]; then
         log "WARN" "Legacy manual blocklist source file detected: ${LEGACY_MANUAL_BLOCK_SOURCES_FILE}. Prefer ${MANUAL_BLOCK_SOURCES_FILE}."
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= read -r line || [[ -n ${line} ]]; do
             line="${line%$'\r'}"
             line="${line#"${line%%[![:space:]]*}"}"
             line="${line%"${line##*[![:space:]]}"}"
-            [[ -z "${line}" || "${line:0:1}" == "#" ]] && continue
+            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
             urls+=("${line}")
         done <"${LEGACY_MANUAL_BLOCK_SOURCES_FILE}"
     fi
 
     for url in "${urls[@]}"; do
         cache_name=$(blocklist_cache_name_from_url "${url}") || return
-        if [[ -n "${scheduled_files[${cache_name}]:-}" ]]; then
+        if [[ -n ${scheduled_files[${cache_name}]:-} ]]; then
             [[ ${scheduled_files[${cache_name}]} == "${url}" ]] || die "Blocklist cache key collision"
             continue
         fi
@@ -623,7 +623,7 @@ prepare_blocklist_derivatives() {
     local raw_hash hash4 hash6
     raw_hash=$(content_digest "${raw}") || return
     local -a saved=()
-    if [[ -f "${old}" ]]; then mapfile -t saved <"${old}" || return; fi
+    if [[ -f ${old} ]]; then mapfile -t saved <"${old}" || return; fi
     if ((${#saved[@]} == 4)) && [[ ${saved[0]} == "${version}" && ${saved[1]} == "${raw_hash}" ]]; then
         local old4="${BLOCK_LIST_DIR_V4}/${key}.v4" old6="${BLOCK_LIST_DIR_V6}/${key}.v6"
         # Empty family outputs have no policy file, including for IPv4-only feeds.
@@ -651,7 +651,7 @@ split_ip_families_from_file() {
     local out_v6="$3"
     local want_v6=0
 
-    [[ "${GEOBLOCK_IPV6}" == true ]] && want_v6=1
+    [[ ${GEOBLOCK_IPV6} == true ]] && want_v6=1
 
     # shellcheck disable=SC2310
     if file_has_markup_header "${input_file}"; then
@@ -826,24 +826,24 @@ download_manual_allow_sources() {
 
     mkdir -p "${staging_v4}" "${staging_v6}" || die "Failed to prepare allowlist source staging directories."
 
-    if [[ -f "${MANUAL_ALLOW_SOURCES_FILE}" ]]; then
+    if [[ -f ${MANUAL_ALLOW_SOURCES_FILE} ]]; then
         log "INFO" "Loading remote allowlist sources from ${MANUAL_ALLOW_SOURCES_FILE}"
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= read -r line || [[ -n ${line} ]]; do
             line="${line%$'\r'}"
             line="${line#"${line%%[![:space:]]*}"}"
             line="${line%"${line##*[![:space:]]}"}"
-            [[ -z "${line}" || "${line:0:1}" == "#" ]] && continue
+            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
             urls+=("${line}")
         done <"${MANUAL_ALLOW_SOURCES_FILE}"
     fi
 
-    if [[ -f "${LEGACY_MANUAL_ALLOW_SOURCES_FILE}" ]]; then
+    if [[ -f ${LEGACY_MANUAL_ALLOW_SOURCES_FILE} ]]; then
         log "WARN" "Legacy manual allowlist source file detected: ${LEGACY_MANUAL_ALLOW_SOURCES_FILE}. Prefer ${MANUAL_ALLOW_SOURCES_FILE}."
-        while IFS= read -r line || [[ -n "${line}" ]]; do
+        while IFS= read -r line || [[ -n ${line} ]]; do
             line="${line%$'\r'}"
             line="${line#"${line%%[![:space:]]*}"}"
             line="${line%"${line##*[![:space:]]}"}"
-            [[ -z "${line}" || "${line:0:1}" == "#" ]] && continue
+            [[ -z ${line} || ${line:0:1} == "#" ]] && continue
             urls+=("${line}")
         done <"${LEGACY_MANUAL_ALLOW_SOURCES_FILE}"
     fi
@@ -858,7 +858,7 @@ download_manual_allow_sources() {
 
     for url in "${urls[@]}"; do
         cache_name=$(blocklist_cache_name_from_url "${url}")
-        if [[ -n "${scheduled_files[${cache_name}]:-}" ]]; then
+        if [[ -n ${scheduled_files[${cache_name}]:-} ]]; then
             [[ ${scheduled_files[${cache_name}]} == "${url}" ]] || die "Allowlist cache key collision"
             continue
         fi
@@ -885,17 +885,17 @@ download_manual_allow_sources() {
             fi
         fi
 
-        if [[ "${had_any_valid_output}" != true ]]; then
+        if [[ ${had_any_valid_output} != true ]]; then
             if [[ -f "${ALLOW_SOURCE_DIR_V4}/${cache_name}.v4" ]]; then
                 cp --preserve=timestamps -f -- "${ALLOW_SOURCE_DIR_V4}/${cache_name}.v4" "${staging_v4}/${cache_name}.v4"
                 had_cached_copy=true
             fi
-            if [[ "${GEOBLOCK_IPV6}" == true && -f "${ALLOW_SOURCE_DIR_V6}/${cache_name}.v6" ]]; then
+            if [[ ${GEOBLOCK_IPV6} == true && -f "${ALLOW_SOURCE_DIR_V6}/${cache_name}.v6" ]]; then
                 cp --preserve=timestamps -f -- "${ALLOW_SOURCE_DIR_V6}/${cache_name}.v6" "${staging_v6}/${cache_name}.v6"
                 had_cached_copy=true
             fi
 
-            if [[ "${had_cached_copy}" == true ]]; then
+            if [[ ${had_cached_copy} == true ]]; then
                 log "WARN" "Using cached remote allowlist source for ${url}"
             else
                 log "WARN" "Skipping unavailable remote allowlist source with no cache: ${url}"
@@ -928,10 +928,10 @@ resolve_domain_family_to_file() {
 
     rm -f "${output_file}"
 
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
+    if [[ -n ${DNS_SERVERS:-} ]]; then
         read -ra servers <<<"${DNS_SERVERS}"
         for ns in "${servers[@]}"; do
-            if [[ "${family}" == "A" ]]; then
+            if [[ ${family} == "A" ]]; then
                 if ! resolved_output=$(dig +short +time=2 +tries=1 "@${ns}" "${domain}" A 2>/dev/null |
                     awk '$1 ~ /^[0-9.]+$/ && !seen[$1]++ { print $1 }'); then
                     continue
@@ -943,7 +943,7 @@ resolve_domain_family_to_file() {
                 fi
             fi
             resolved=()
-            [[ -z "${resolved_output}" ]] || mapfile -t resolved <<<"${resolved_output}"
+            [[ -z ${resolved_output} ]] || mapfile -t resolved <<<"${resolved_output}"
             if ((${#resolved[@]} > 0)); then
                 printf '%s\n' "${resolved[@]}" >"${output_file}"
                 return 0
@@ -952,13 +952,13 @@ resolve_domain_family_to_file() {
         return 1
     fi
 
-    if [[ "${family}" == "A" ]]; then
+    if [[ ${family} == "A" ]]; then
         getent ahostsv4 "${domain}" 2>/dev/null | awk '$1 ~ /^[0-9.]+$/ && !seen[$1]++ { print $1 }' >"${output_file}" || true
     else
         getent ahostsv6 "${domain}" 2>/dev/null | awk '$1 ~ /:/ && !seen[$1]++ { print $1 }' >"${output_file}" || true
     fi
 
-    [[ -s "${output_file}" ]] || {
+    [[ -s ${output_file} ]] || {
         rm -f "${output_file}"
         return 1
     }
@@ -979,7 +979,7 @@ refresh_manual_domain_cache() {
     log "INFO" "Refreshing manual ${label} domain cache..."
     mkdir -p "${stage_v4}" "${stage_v6}" || die "Failed to prepare manual ${label} domain staging directories."
 
-    if [[ ! -f "${domains_file}" ]]; then
+    if [[ ! -f ${domains_file} ]]; then
         log "INFO" "No manual ${label} domain file found at ${domains_file}"
         # Single Python transaction; its exit status reports publication failures.
         # shellcheck disable=SC2310
@@ -987,29 +987,29 @@ refresh_manual_domain_cache() {
         return 0
     fi
 
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= read -r line || [[ -n ${line} ]]; do
         line="${line//$'\r'/}"
         line="${line%%#*}"
         line="${line%%;*}"
         read -r domain family extra <<<"${line}"
-        [[ -z "${domain:-}" ]] && continue
-        [[ -z "${extra:-}" ]] || die "Invalid manual ${label} domain entry '${line}'. Use: hostname [A|AAAA|BOTH]"
+        [[ -z ${domain:-} ]] && continue
+        [[ -z ${extra:-} ]] || die "Invalid manual ${label} domain entry '${line}'. Use: hostname [A|AAAA|BOTH]"
 
         domain="${domain,,}"
         family="${family^^}"
-        [[ -n "${family}" ]] || family="BOTH"
+        [[ -n ${family} ]] || family="BOTH"
         case "${family}" in
             A | AAAA | BOTH) ;;
             *) die "Invalid address family '${family}' for manual ${label} domain '${domain}'. Use A, AAAA, or BOTH." ;;
         esac
 
         # IPv6-only policy entries are inactive when IPv6 filtering is disabled.
-        [[ "${GEOBLOCK_IPV6}" == true || "${family}" != AAAA ]] || continue
+        [[ ${GEOBLOCK_IPV6} == true || ${family} != AAAA ]] || continue
 
         cache_base=$(domain_cache_name_from_hostname "${domain}")
         any_satisfied=false
 
-        if [[ "${family}" == "A" || "${family}" == "BOTH" ]]; then
+        if [[ ${family} == "A" || ${family} == "BOTH" ]]; then
             # shellcheck disable=SC2310
             if resolve_domain_family_to_file "${domain}" A "${stage_v4}/${cache_base}.v4"; then
                 any_satisfied=true
@@ -1017,12 +1017,12 @@ refresh_manual_domain_cache() {
                 cp --preserve=timestamps -f -- "${cache_dir_v4}/${cache_base}.v4" "${stage_v4}/${cache_base}.v4"
                 log "WARN" "Using cached IPv4 entry for manual ${label} domain: ${domain}"
                 any_satisfied=true
-            elif [[ "${family}" == "A" ]]; then
+            elif [[ ${family} == "A" ]]; then
                 die "Failed to resolve required IPv4 record for manual ${label} domain '${domain}' and no cache exists."
             fi
         fi
 
-        if [[ "${GEOBLOCK_IPV6}" == true && ("${family}" == "AAAA" || "${family}" == "BOTH") ]]; then
+        if [[ ${GEOBLOCK_IPV6} == true && (${family} == "AAAA" || ${family} == "BOTH") ]]; then
             # shellcheck disable=SC2310
             if resolve_domain_family_to_file "${domain}" AAAA "${stage_v6}/${cache_base}.v6"; then
                 any_satisfied=true
@@ -1030,12 +1030,12 @@ refresh_manual_domain_cache() {
                 cp --preserve=timestamps -f -- "${cache_dir_v6}/${cache_base}.v6" "${stage_v6}/${cache_base}.v6"
                 log "WARN" "Using cached IPv6 entry for manual ${label} domain: ${domain}"
                 any_satisfied=true
-            elif [[ "${family}" == "AAAA" ]]; then
+            elif [[ ${family} == "AAAA" ]]; then
                 die "Failed to resolve required IPv6 record for manual ${label} domain '${domain}' and no cache exists."
             fi
         fi
 
-        [[ "${any_satisfied}" == true ]] || die "Failed to resolve manual ${label} domain '${domain}' for every requested family and no cache exists."
+        [[ ${any_satisfied} == true ]] || die "Failed to resolve manual ${label} domain '${domain}' for every requested family and no cache exists."
     done <"${domains_file}"
 
     # Single Python transaction; its exit status reports publication failures.
@@ -1086,7 +1086,7 @@ build_family_ranges() (
         done
     done
     local legacy="${IP_LIST_DIR}/manual.${family}"
-    if [[ -s "${legacy}" ]]; then
+    if [[ -s ${legacy} ]]; then
         log "WARN" "Legacy manual allowlist detected: ${legacy}. Prefer ${MANUAL_ALLOW_ROOT_DIR}/${family}."
         allow+=("${legacy}")
     fi
@@ -1100,7 +1100,7 @@ build_family_ranges() (
     fi
     if ((${#veto[@]})); then veto=(--except "${veto[@]}"); fi
     "${optimizer[@]}" "${fmt[@]}" "${allow[@]}" "${veto[@]}" >"${output}" || return
-    [[ -s "${output}" ]] || die "Required ${family} allowlist is empty after manual vetoes; existing firewall rules retained."
+    [[ -s ${output} ]] || die "Required ${family} allowlist is empty after manual vetoes; existing firewall rules retained."
 )
 
 # Generate the final, optimized IP list files
@@ -1108,11 +1108,11 @@ build_family_ranges() (
 generate_ip_list() {
     log "INFO" "Generating optimized IP range lists..."
 
-    [[ -f "${COUNTRY_IPS_DOWNLOADER}" && -x "${COUNTRY_IPS_DOWNLOADER}" ]] || die "${COUNTRY_IPS_DOWNLOADER} script not found/executable"
+    [[ -f ${COUNTRY_IPS_DOWNLOADER} && -x ${COUNTRY_IPS_DOWNLOADER} ]] || die "${COUNTRY_IPS_DOWNLOADER} script not found/executable"
 
     # Run the downloader script to get .list.v4 and .list.v6 files
     local downloader_countries_arg
-    if [[ "${ALLOWED_COUNTRIES}" == *":"* ]]; then
+    if [[ ${ALLOWED_COUNTRIES} == *":"* ]]; then
         log "INFO" "Downloading country IPs using advanced provider syntax: ${ALLOWED_COUNTRIES}"
         downloader_countries_arg="${ALLOWED_COUNTRIES}"
     else
@@ -1125,7 +1125,7 @@ generate_ip_list() {
     # be present in lists/allow could apply a stale allowlist for the wrong
     # country/provider request, so we fail safe here.
     local downloader_require_ipv6=true
-    [[ "${GEOBLOCK_IPV6}" == true ]] || downloader_require_ipv6=false
+    [[ ${GEOBLOCK_IPV6} == true ]] || downloader_require_ipv6=false
 
     # shellcheck disable=SC2310
     if ! "${COUNTRY_IPS_DOWNLOADER}" -6 "${downloader_require_ipv6}" -c "${downloader_countries_arg}" -o "${GENERATED_ALLOW_ROOT_DIR}"; then
@@ -1137,7 +1137,7 @@ generate_ip_list() {
     refresh_manual_domain_cache block "${MANUAL_BLOCK_DOMAINS_FILE}" "${BLOCK_DOMAIN_DIR_V4}" "${BLOCK_DOMAIN_DIR_V6}"
 
     build_family_ranges v4 "${BLOCK_LIST_DIR_V4}" "${IP_RANGE_FILE_V4}"
-    if [[ "${GEOBLOCK_IPV6}" == true ]]; then
+    if [[ ${GEOBLOCK_IPV6} == true ]]; then
         build_family_ranges v6 "${BLOCK_LIST_DIR_V6}" "${IP_RANGE_FILE_V6}"
     else
         rm -f -- "${IP_RANGE_FILE_V6}"
@@ -1145,9 +1145,9 @@ generate_ip_list() {
 }
 
 validate_runtime_lists() {
-    [[ -s "${IP_RANGE_FILE_V4}" ]] || die "Required IPv4 allowlist is empty; existing firewall rules retained."
-    if [[ "${GEOBLOCK_IPV6}" == true ]]; then
-        [[ -s "${IP_RANGE_FILE_V6}" ]] || die "Required IPv6 allowlist is empty; existing firewall rules retained."
+    [[ -s ${IP_RANGE_FILE_V4} ]] || die "Required IPv4 allowlist is empty; existing firewall rules retained."
+    if [[ ${GEOBLOCK_IPV6} == true ]]; then
+        [[ -s ${IP_RANGE_FILE_V6} ]] || die "Required IPv6 allowlist is empty; existing firewall rules retained."
     fi
 }
 
@@ -1423,7 +1423,7 @@ main() {
     local started=${SECONDS}
     # Validate CLI and environment configuration before requiring root.
     parse_arguments "$@"
-    if [[ "${CHECK_CONFIG}" == true ]]; then
+    if [[ ${CHECK_CONFIG} == true ]]; then
         printf 'ip_blocker configuration is valid\n'
         return 0
     fi
@@ -1447,7 +1447,7 @@ main() {
         die "Failed to create directories"
 
     # Never silently disable requested blocking when its inputs are unusable.
-    if [[ "${USE_BLOCKLIST}" == true ]]; then
+    if [[ ${USE_BLOCKLIST} == true ]]; then
         # shellcheck disable=SC2310
         download_blocklists || die "Blocklist refresh failed without complete validated fallback; live rules unchanged."
     fi
@@ -1463,12 +1463,12 @@ main() {
 
     local count_v4 count_v6=0
     count_v4=$(wc -l <"${IP_RANGE_FILE_V4}")
-    [[ "${GEOBLOCK_IPV6}" == false ]] || count_v6=$(wc -l <"${IP_RANGE_FILE_V6}")
+    [[ ${GEOBLOCK_IPV6} == false ]] || count_v6=$(wc -l <"${IP_RANGE_FILE_V6}")
     log "INFO" "Applied ${count_v4} IPv4 and ${count_v6} IPv6 set entries in $((SECONDS - started))s."
     log "INFO" "Configuration completed successfully."
 }
 
 # Pass all command-line arguments to the main function
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     main "$@"
 fi

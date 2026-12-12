@@ -8,7 +8,7 @@
 
 set -Eeuo pipefail
 
-if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
 Usage: webos_devmode.sh [--check-config]
 Configuration: webos_devmode.env or WEBOS_ENV_FILE.
@@ -38,8 +38,8 @@ load_environment() {
     local env_file="${WEBOS_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -64,24 +64,24 @@ readonly TOKEN_CACHE="${WEBOS_TOKEN_CACHE:-${XDG_STATE_HOME:-${HOME}/.local/stat
 readonly KNOWN_HOSTS="${WEBOS_KNOWN_HOSTS:-${XDG_STATE_HOME:-${HOME}/.local/state}/webos_devmode/known_hosts}"
 readonly API_URL="${WEBOS_API_URL:-https://developer.lge.com/secure/ResetDevModeSession.dev}"
 
-[[ -n "${HOST}" && "${HOST}" != *[[:space:]]* ]] ||
+[[ -n ${HOST} && ${HOST} != *[[:space:]]* ]] ||
     die "WEBOS_HOST is required and must contain no whitespace"
-[[ -n "${USERNAME}" && "${USERNAME}" != *[[:space:]]* ]] ||
+[[ -n ${USERNAME} && ${USERNAME} != *[[:space:]]* ]] ||
     die "WEBOS_USERNAME must contain no whitespace"
-[[ "${PORT}" =~ ^[0-9]+$ && "${PORT}" -ge 1 && "${PORT}" -le 65535 ]] ||
+[[ ${PORT} =~ ^[0-9]+$ && ${PORT} -ge 1 && ${PORT} -le 65535 ]] ||
     die "WEBOS_PORT must be between 1 and 65535"
-[[ "${CONNECT_TIMEOUT}" =~ ^[1-9][0-9]*$ ]] ||
+[[ ${CONNECT_TIMEOUT} =~ ^[1-9][0-9]*$ ]] ||
     die "WEBOS_CONNECT_TIMEOUT must be a positive integer"
-[[ "${REQUEST_TIMEOUT}" =~ ^[1-9][0-9]*$ ]] ||
+[[ ${REQUEST_TIMEOUT} =~ ^[1-9][0-9]*$ ]] ||
     die "WEBOS_REQUEST_TIMEOUT must be a positive integer"
 for configured_path in "${PRIVATE_KEY}" "${TOKEN_CACHE}" "${KNOWN_HOSTS}"; do
-    [[ "${configured_path}" == /* ]] || die "configured file paths must be absolute"
+    [[ ${configured_path} == /* ]] || die "configured file paths must be absolute"
 done
-[[ "${API_URL}" == https://* ]] || die "WEBOS_API_URL must use HTTPS"
+[[ ${API_URL} == https://* ]] || die "WEBOS_API_URL must use HTTPS"
 
 case "${1:-}" in
     --check-config)
-        [[ -r "${PRIVATE_KEY}" ]] || die "private key is not readable: ${PRIVATE_KEY}"
+        [[ -r ${PRIVATE_KEY} ]] || die "private key is not readable: ${PRIVATE_KEY}"
         printf 'webos_devmode configuration is valid\n'
         exit 0
         ;;
@@ -91,7 +91,7 @@ esac
 
 require_command curl
 require_command ssh
-[[ -r "${PRIVATE_KEY}" ]] || die "private key is not readable: ${PRIVATE_KEY}"
+[[ -r ${PRIVATE_KEY} ]] || die "private key is not readable: ${PRIVATE_KEY}"
 
 mkdir -p -- "${TOKEN_CACHE%/*}" "${KNOWN_HOSTS%/*}"
 chmod 0700 -- "${TOKEN_CACHE%/*}" "${KNOWN_HOSTS%/*}"
@@ -115,7 +115,7 @@ session_token="$(
 
 if ((ssh_status == 0)) && [[ -n ${session_token} ]]; then
     :
-elif [[ -r "${TOKEN_CACHE}" ]]; then
+elif [[ -r ${TOKEN_CACHE} ]]; then
     session_token="$(<"${TOKEN_CACHE}")"
 elif ((ssh_status == 255)); then
     printf '%s\n' \
@@ -127,7 +127,7 @@ else
     die "remote token command failed (SSH exit ${ssh_status})"
 fi
 
-[[ -n "${session_token}" ]] || die "the session token is empty"
+[[ -n ${session_token} ]] || die "the session token is empty"
 
 # Normalize both fresh and legacy cached tokens, then let curl read the value
 # from the owner-only file so it never appears in process arguments.

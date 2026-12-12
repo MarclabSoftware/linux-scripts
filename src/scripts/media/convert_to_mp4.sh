@@ -71,7 +71,7 @@ process_video() {
         return 1
     fi
 
-    if [[ ! -s "${temp_file}" ]]; then
+    if [[ ! -s ${temp_file} ]]; then
         media_log ERROR "Converted output is empty: ${input_file}"
         rm -f -- "${temp_file}"
         return 1
@@ -104,7 +104,7 @@ esac
 
 (($# == 1)) || media_die "usage: convert_to_mp4.sh DIRECTORY"
 validate_config
-[[ -d "$1" ]] || media_die "directory not found: $1"
+[[ -d $1 ]] || media_die "directory not found: $1"
 for command_name in ffmpeg ffprobe python3 find sed stat cmp; do
     media_require_command "${command_name}"
 done

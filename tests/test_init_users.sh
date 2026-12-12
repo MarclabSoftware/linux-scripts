@@ -19,7 +19,7 @@ source "$(dirname -- "${BASH_SOURCE[0]}")/init_fixture.sh"
 
 declare -a parsed_groups=()
 parseUserGroupList " wheel, docker,wheel, uucp " parsed_groups
-[[ "${parsed_groups[*]}" == "wheel docker uucp" ]]
+[[ ${parsed_groups[*]} == "wheel docker uucp" ]]
 expect_failure parseUserGroupList "" parsed_groups
 expect_failure parseUserGroupList "wheel,,docker" parsed_groups
 expect_failure parseUserGroupList "wheel,bad group" parsed_groups
@@ -38,7 +38,7 @@ id() {
     printf 'labo wheel docker\n'
 }
 getent() {
-    [[ "$2" != "missing" ]]
+    [[ $2 != "missing" ]]
 }
 usermod() {
     printf 'usermod %s\n' "$*" >>"${command_log}"
@@ -50,7 +50,7 @@ grep -qxF 'usermod --append --groups uucp -- labo' "${command_log}"
 : >"${command_log}"
 CONFIG_USER_GROUPS_TO_ADD="wheel,docker"
 addUserToGroups >/dev/null
-[[ ! -s "${command_log}" ]]
+[[ ! -s ${command_log} ]]
 
 CONFIG_USER_GROUPS_TO_ADD="wheel,missing"
 expect_failure addUserToGroups
@@ -64,14 +64,14 @@ chown() {
 }
 visudo() {
     printf 'visudo %s\n' "$*" >>"${visudo_log}"
-    [[ "${FAIL_FULL_VISUDO:-false}" != true || "$1" != "-c" ]]
+    [[ ${FAIL_FULL_VISUDO:-false} != true || $1 != "-c" ]]
 }
 
 enablePasswordlessSudo "${sudoers_dir}" >/dev/null
 sudoers_file="${sudoers_dir}/90-linux-scripts-nopasswd"
 grep -qxF 'labo ALL=(ALL:ALL) NOPASSWD: ALL' "${sudoers_file}"
 sudoers_mode="$(stat -c '%a' -- "${sudoers_file}")"
-[[ "${sudoers_mode}" == 440 ]]
+[[ ${sudoers_mode} == 440 ]]
 grep -q '^visudo -cf ' "${visudo_log}"
 grep -qxF 'visudo -c' "${visudo_log}"
 
@@ -79,7 +79,7 @@ grep -qxF 'visudo -c' "${visudo_log}"
 chmod 0640 -- "${sudoers_file}"
 enablePasswordlessSudo "${sudoers_dir}" >/dev/null
 sudoers_mode="$(stat -c '%a' -- "${sudoers_file}")"
-[[ "${sudoers_mode}" == 440 ]]
+[[ ${sudoers_mode} == 440 ]]
 
 # A failed complete-policy check restores the previous managed file.
 chmod 0640 -- "${sudoers_file}"

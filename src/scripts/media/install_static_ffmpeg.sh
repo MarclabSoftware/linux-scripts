@@ -38,8 +38,8 @@ load_environment() {
     local env_file="${FFMPEG_INSTALL_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -78,15 +78,15 @@ ARCHIVE_NAME="${DOWNLOAD_URL##*/}"
 CHECKSUMS_URL="${FFMPEG_CHECKSUMS_URL:-${RELEASE_BASE_URL}/checksums.sha256}"
 
 validate_config() {
-    [[ "${INSTALL_DIR}" == /* && "${INSTALL_DIR}" != "/" ]] ||
+    [[ ${INSTALL_DIR} == /* && ${INSTALL_DIR} != "/" ]] ||
         die "FFMPEG_INSTALL_DIR must be an absolute directory other than /"
-    [[ "${TARGET}" == "linux64" || "${TARGET}" == "linuxarm64" ]] ||
+    [[ ${TARGET} == "linux64" || ${TARGET} == "linuxarm64" ]] ||
         die "FFMPEG_BUILD_TARGET must be linux64 or linuxarm64"
-    [[ "${DOWNLOAD_URL}" =~ ^https:// ]] || die "FFMPEG_STATIC_URL must use HTTPS"
-    [[ "${CHECKSUMS_URL}" =~ ^https:// ]] || die "FFMPEG_CHECKSUMS_URL must use HTTPS"
-    [[ "${ARCHIVE_NAME}" =~ ^[A-Za-z0-9._-]+\.tar\.xz$ ]] ||
+    [[ ${DOWNLOAD_URL} =~ ^https:// ]] || die "FFMPEG_STATIC_URL must use HTTPS"
+    [[ ${CHECKSUMS_URL} =~ ^https:// ]] || die "FFMPEG_CHECKSUMS_URL must use HTTPS"
+    [[ ${ARCHIVE_NAME} =~ ^[A-Za-z0-9._-]+\.tar\.xz$ ]] ||
         die "FFMPEG_STATIC_URL must end with a safe .tar.xz filename"
-    [[ "${INSTALL_FFPLAY}" == "0" || "${INSTALL_FFPLAY}" == "1" ]] ||
+    [[ ${INSTALL_FFPLAY} == "0" || ${INSTALL_FFPLAY} == "1" ]] ||
         die "FFMPEG_INSTALL_FFPLAY must be 0 or 1"
 }
 
@@ -131,13 +131,13 @@ expected_checksum="$(
         }
     ' "${checksums_path}"
 )"
-[[ "${expected_checksum}" =~ ^[[:xdigit:]]{64}$ ]] ||
+[[ ${expected_checksum} =~ ^[[:xdigit:]]{64}$ ]] ||
     die "checksum manifest does not contain ${ARCHIVE_NAME}"
 printf '%s  %s\n' "${expected_checksum}" "${archive_path}" | sha256sum -c -
 
 tar -xJf "${archive_path}" -C "${work_dir}"
 ffmpeg_path="$(find "${work_dir}" -type f -path '*/bin/ffmpeg' -print -quit)"
-[[ -n "${ffmpeg_path}" ]] || die "ffmpeg binary not found in archive"
+[[ -n ${ffmpeg_path} ]] || die "ffmpeg binary not found in archive"
 binary_dir="$(dirname -- "${ffmpeg_path}")"
 [[ -x "${binary_dir}/ffprobe" ]] || die "ffprobe binary not found in archive"
 "${binary_dir}/ffmpeg" -version >/dev/null
@@ -145,7 +145,7 @@ binary_dir="$(dirname -- "${ffmpeg_path}")"
 
 install -d -m 0755 -- "${INSTALL_DIR}"
 install -m 0755 -- "${binary_dir}/ffmpeg" "${binary_dir}/ffprobe" "${INSTALL_DIR}/"
-if [[ "${INSTALL_FFPLAY}" == "1" && -x "${binary_dir}/ffplay" ]]; then
+if [[ ${INSTALL_FFPLAY} == "1" && -x "${binary_dir}/ffplay" ]]; then
     install -m 0755 -- "${binary_dir}/ffplay" "${INSTALL_DIR}/"
 fi
 

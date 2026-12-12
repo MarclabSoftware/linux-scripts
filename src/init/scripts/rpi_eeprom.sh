@@ -25,7 +25,7 @@ configureRpiEeprom() {
     local line
     local -a updated_defaults=()
 
-    [[ "${defaults_file}" == /* ]] || {
+    [[ ${defaults_file} == /* ]] || {
         printf 'configureRpiEeprom: defaults path must be absolute\n' >&2
         return 2
     }
@@ -36,7 +36,7 @@ configureRpiEeprom() {
         return 1
     }
     checkCommand rpi-eeprom-update
-    [[ -f "${defaults_file}" && -r "${defaults_file}" ]] || {
+    [[ -f ${defaults_file} && -r ${defaults_file} ]] || {
         printf 'EEPROM defaults file is not readable: %s\n' \
             "${defaults_file}" >&2
         return 1
@@ -44,9 +44,9 @@ configureRpiEeprom() {
 
     # Replace every active assignment with one canonical value, or append it
     # when older package defaults do not contain the setting.
-    while IFS= read -r line || [[ -n "${line}" ]]; do
-        if [[ "${line}" =~ ^[[:space:]]*FIRMWARE_RELEASE_STATUS[[:space:]]*= ]]; then
-            if [[ "${assignment_written}" == false ]]; then
+    while IFS= read -r line || [[ -n ${line} ]]; do
+        if [[ ${line} =~ ^[[:space:]]*FIRMWARE_RELEASE_STATUS[[:space:]]*= ]]; then
+            if [[ ${assignment_written} == false ]]; then
                 updated_defaults+=("FIRMWARE_RELEASE_STATUS=\"${release}\"")
                 assignment_written=true
             fi
@@ -54,7 +54,7 @@ configureRpiEeprom() {
             updated_defaults+=("${line}")
         fi
     done <"${defaults_file}"
-    if [[ "${assignment_written}" == false ]]; then
+    if [[ ${assignment_written} == false ]]; then
         updated_defaults+=("FIRMWARE_RELEASE_STATUS=\"${release}\"")
     fi
     printf '%s\n' "${updated_defaults[@]}" |

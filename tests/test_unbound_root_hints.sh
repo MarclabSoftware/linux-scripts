@@ -52,20 +52,20 @@ for HINTS_TEST_MODE in success unchanged download-failure invalid check-failure 
     original_inode="$(stat -c %i "${hints}")"
     if "${REPO_ROOT}/src/scripts/unbound_update_root_hints.sh" "${hints}" \
         "${HINTS_TEST_DIR}/unbound.conf" "${HINTS_TEST_DIR}/control.sock" >"${HINTS_TEST_DIR}/output" 2>&1; then
-        [[ "${HINTS_TEST_MODE}" == success || "${HINTS_TEST_MODE}" == unchanged ]]
+        [[ ${HINTS_TEST_MODE} == success || ${HINTS_TEST_MODE} == unchanged ]]
     else
-        [[ "${HINTS_TEST_MODE}" != success && "${HINTS_TEST_MODE}" != unchanged ]]
+        [[ ${HINTS_TEST_MODE} != success && ${HINTS_TEST_MODE} != unchanged ]]
     fi
     mode="$(stat -c %a "${hints}")"
-    if [[ "${HINTS_TEST_MODE}" == success ]]; then
+    if [[ ${HINTS_TEST_MODE} == success ]]; then
         grep -Fq 'NS new.example.' "${hints}"
-        [[ "${mode}" == 644 ]]
+        [[ ${mode} == 644 ]]
     else
         cmp -- "${hints}" "${HINTS_TEST_DIR}/expected"
         restored_inode="$(stat -c %i "${hints}")"
-        [[ "${mode}" == 640 && "${restored_inode}" == "${original_inode}" ]]
+        [[ ${mode} == 640 && ${restored_inode} == "${original_inode}" ]]
     fi
-    if [[ "${HINTS_TEST_MODE}" == rollback-failure ]]; then
+    if [[ ${HINTS_TEST_MODE} == rollback-failure ]]; then
         backups=("${HINTS_TEST_DIR}/".root-hints.*/previous)
         candidates=("${HINTS_TEST_DIR}/".root-hints.*/candidate)
         cmp -- "${backups[0]}" "${HINTS_TEST_DIR}/expected"
@@ -73,9 +73,9 @@ for HINTS_TEST_MODE in success unchanged download-failure invalid check-failure 
         grep -Fq 'recovery failed' "${HINTS_TEST_DIR}/output"
     else
         leftover="$(find "${HINTS_TEST_DIR}" -name '.root-hints.*' -print -quit)"
-        [[ -z "${leftover}" ]]
+        [[ -z ${leftover} ]]
     fi
-    if [[ "${HINTS_TEST_MODE}" == unchanged ]]; then
+    if [[ ${HINTS_TEST_MODE} == unchanged ]]; then
         [[ ! -e "${HINTS_TEST_DIR}/checks" && ! -e "${HINTS_TEST_DIR}/reloads" ]]
     fi
 done

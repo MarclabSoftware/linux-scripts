@@ -17,7 +17,7 @@ assert_directory_empty() {
     local first_entry
 
     first_entry="$(find "$1" -mindepth 1 -print -quit)" || return
-    [[ -z "${first_entry}" ]]
+    [[ -z ${first_entry} ]]
 }
 
 config_file="${test_dir}/private config/init.env"
@@ -36,9 +36,9 @@ TAR_OPTIONS="--linux-init-invalid-option" \
     --config "${config_file}" \
     --output "${artifact}" >/dev/null
 
-[[ -x "${artifact}" ]]
+[[ -x ${artifact} ]]
 artifact_mode="$(stat -c '%a' "${artifact}")"
-[[ "${artifact_mode}" == "700" ]]
+[[ ${artifact_mode} == "700" ]]
 [[ -f "${artifact%/*}/sentinel" ]]
 
 # The artifact must be safe to execute as a file and to feed to Bash exactly
@@ -69,8 +69,8 @@ payload_delimiter_count="$(grep -cxF \
     "${PAYLOAD_DELIMITER}" "${artifact}")"
 runner_delimiter_count="$(grep -cxF \
     "${RUNNER_DELIMITER}" "${artifact}")"
-[[ "${payload_delimiter_count}" == 1 ]]
-[[ "${runner_delimiter_count}" == 1 ]]
+[[ ${payload_delimiter_count} == 1 ]]
+[[ ${runner_delimiter_count} == 1 ]]
 
 # Decode the payload independently and verify both its checksum and contents.
 encoded_payload="${test_dir}/payload.base64"
@@ -81,18 +81,18 @@ awk -v delimiter="${PAYLOAD_DELIMITER}" \
     $0 == delimiter { exit }
     copying { print }
 ' "${artifact}" >"${encoded_payload}"
-[[ -s "${encoded_payload}" ]]
+[[ -s ${encoded_payload} ]]
 base64 --decode "${encoded_payload}" >"${payload_archive}"
 expected_checksum="$(awk '$1 == "linux_init_main" { print $2; exit }' \
     "${artifact}")"
 actual_checksum="$(sha256sum -- "${payload_archive}")"
 actual_checksum="${actual_checksum%% *}"
-[[ "${actual_checksum}" == "${expected_checksum}" ]]
+[[ ${actual_checksum} == "${expected_checksum}" ]]
 tar -xzf "${payload_archive}" -C "${extract_dir}"
 
 cmp -- "${config_file}" "${extract_dir}/init.env"
 config_mode="$(stat -c '%a' "${extract_dir}/init.env")"
-[[ "${config_mode}" == "600" ]]
+[[ ${config_mode} == "600" ]]
 for required_file in \
     init.sh \
     scripts/utils.sh \
@@ -201,7 +201,7 @@ dispatch_checksum="${dispatch_checksum%% *}"
         <"${dispatch_encoded}" >/dev/null
 )
 dispatch_call_count="$(wc -l <"${dispatch_log}")"
-[[ "${dispatch_call_count}" == 2 ]]
+[[ ${dispatch_call_count} == 2 ]]
 sed -n '1p' "${dispatch_log}" | grep -qE '/init\.sh --preflight$'
 sed -n '2p' "${dispatch_log}" | grep -qE '/init\.sh$'
 assert_directory_empty "${runtime_dir}"
@@ -220,7 +220,7 @@ set +e
             separator=" "
         done
         printf '\n' >>"${dispatch_log}"
-        [[ "${2:-}" != "--preflight" ]]
+        [[ ${2:-} != "--preflight" ]]
     }
     TMPDIR="${runtime_dir}" linux_init_main "${dispatch_checksum}" \
         <"${dispatch_encoded}" >/dev/null 2>&1
@@ -232,7 +232,7 @@ if ((failed_preflight_status == 0)); then
     exit 1
 fi
 dispatch_call_count="$(wc -l <"${dispatch_log}")"
-[[ "${dispatch_call_count}" == 1 ]]
+[[ ${dispatch_call_count} == 1 ]]
 grep -qE '/init\.sh --preflight$' "${dispatch_log}"
 assert_directory_empty "${runtime_dir}"
 

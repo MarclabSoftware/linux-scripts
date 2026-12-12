@@ -31,7 +31,7 @@ createCustomDockerBridgeNetwork() {
         "${CONFIG_DOCKER_NETWORK_CUSTOM_BRIDGE_NAME}"
     if driver="$(docker network inspect --format '{{.Driver}}' -- \
         "${CONFIG_DOCKER_NETWORK_CUSTOM_BRIDGE_NAME}" 2>/dev/null)"; then
-        [[ "${driver}" == bridge ]] || {
+        [[ ${driver} == bridge ]] || {
             printf 'Docker network %s uses driver %s, expected bridge\n' \
                 "${CONFIG_DOCKER_NETWORK_CUSTOM_BRIDGE_NAME}" \
                 "${driver}" >&2

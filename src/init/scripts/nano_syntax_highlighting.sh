@@ -19,28 +19,28 @@ configureNanoFile() {
     local include_present=false
     local linenumbers_present=false
 
-    [[ "${target}" == /* ]] || {
+    [[ ${target} == /* ]] || {
         printf 'Nano configuration path must be absolute: %s\n' "${target}" >&2
         return 2
     }
-    [[ -n "${target_dir}" ]] || target_dir="/"
-    [[ ! -L "${target}" ]] || {
+    [[ -n ${target_dir} ]] || target_dir="/"
+    [[ ! -L ${target} ]] || {
         printf 'Refusing symbolic-link Nano configuration: %s\n' \
             "${target}" >&2
         return 1
     }
-    [[ ! -e "${target}" || -f "${target}" ]] || {
+    [[ ! -e ${target} || -f ${target} ]] || {
         printf 'Nano configuration is not a regular file: %s\n' \
             "${target}" >&2
         return 1
     }
-    [[ -d "${target_dir}" ]] || {
+    [[ -d ${target_dir} ]] || {
         printf 'Nano configuration directory does not exist: %s\n' \
             "${target_dir}" >&2
         return 1
     }
 
-    if [[ -f "${target}" ]]; then
+    if [[ -f ${target} ]]; then
         grep -Eq \
             '^[[:space:]]*include[[:space:]]+"?/usr/share/nano/\*[.]nanorc"?[[:space:]]*(#.*)?$' \
             "${target}" && include_present=true
@@ -49,7 +49,7 @@ configureNanoFile() {
             "${target}" && linenumbers_present=true
     fi
 
-    if [[ "${include_present}" == true && "${linenumbers_present}" == true ]]; then
+    if [[ ${include_present} == true && ${linenumbers_present} == true ]]; then
         if ! chown "${owner}:${group}" -- "${target}" ||
             ! chmod 0644 -- "${target}"; then
             return 1
@@ -60,14 +60,14 @@ configureNanoFile() {
 
     temporary="$(mktemp -- "${target_dir}/.nanorc.XXXXXX")"
     {
-        if [[ -f "${target}" && -s "${target}" ]]; then
+        if [[ -f ${target} && -s ${target} ]]; then
             cat -- "${target}"
             printf '\n'
         fi
         printf '# Managed additions from linux-scripts init.\n'
-        [[ "${include_present}" == true ]] ||
+        [[ ${include_present} == true ]] ||
             printf 'include "/usr/share/nano/*.nanorc"\n'
-        [[ "${linenumbers_present}" == true ]] ||
+        [[ ${linenumbers_present} == true ]] ||
             printf 'set linenumbers\n'
     } >"${temporary}"
 

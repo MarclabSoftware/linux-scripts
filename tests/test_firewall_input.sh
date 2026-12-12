@@ -21,7 +21,7 @@ for name in nft ip unshare nsenter python3; do
         exit 77
     }
 done
-if [[ "${1:-}" != --isolated ]]; then
+if [[ ${1:-} != --isolated ]]; then
     unshare -Urn true 2>/dev/null || {
         printf 'Kernel tests require user/network namespaces\n'
         exit 77
@@ -32,7 +32,7 @@ if [[ "${1:-}" != --isolated ]]; then
     exit
 fi
 test_netns="$(readlink /proc/self/ns/net)"
-[[ -n "${IP_BLOCKER_TEST_PARENT_NETNS:-}" && "${test_netns}" != "${IP_BLOCKER_TEST_PARENT_NETNS}" ]]
+[[ -n ${IP_BLOCKER_TEST_PARENT_NETNS:-} && ${test_netns} != "${IP_BLOCKER_TEST_PARENT_NETNS}" ]]
 (
     # shellcheck disable=SC1090
     source "${FIREWALL_SCRIPT}"
@@ -54,10 +54,10 @@ peer_pid=$!
 trap 'kill "${peer_pid}" 2>/dev/null || true; wait "${peer_pid}" 2>/dev/null || true; rm -rf -- "${TEST_TMP}"' EXIT
 for _ in {1..100}; do
     peer_netns="$(readlink "/proc/${peer_pid}/ns/net")"
-    [[ "${peer_netns}" == "${test_netns}" ]] || break
+    [[ ${peer_netns} == "${test_netns}" ]] || break
     sleep 0.01
 done
-[[ "${peer_netns}" != "${test_netns}" ]]
+[[ ${peer_netns} != "${test_netns}" ]]
 ip link add incoming type veth peer name client
 ip link set client netns "${peer_pid}"
 ip addr add 198.18.0.1/24 dev incoming
@@ -69,7 +69,7 @@ nsenter -t "${peer_pid}" -n ip link set client up
 
 send_packets() {
     local -a sender=(nsenter -t "${peer_pid}" -n)
-    [[ "${4:-}" != local ]] || sender=()
+    [[ ${4:-} != local ]] || sender=()
     "${sender[@]}" python3 - "$1" "$2" "$3" <<'PY'
 import socket, sys
 host, protocol, count = sys.argv[1:]
@@ -178,7 +178,7 @@ for trusted_interface in wg0 docker0 br-test; do
     send_packets 198.18.0.1 tcp 100
     send_packets 2001:db8::1 tcp 100
     after_drops="$(drop_count)"
-    [[ "${after_drops}" == "${before_drops}" ]]
+    [[ ${after_drops} == "${before_drops}" ]]
     # The later host policy still applies to trusted bridge/tunnel ingress.
     nft reset counter inet host_policy udp_seen >/dev/null
     send_packets 198.18.0.1 udp 1

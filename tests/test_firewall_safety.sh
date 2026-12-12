@@ -42,8 +42,8 @@ case "$1" in
         IP_RANGE_FILE_V4="${TEST_TMP}/allow4"
         printf '192.0.2.0/24\n' >"${IP_RANGE_FILE_V4}"
         nft() {
-            [[ "$1" != list ]] || return 0
-            [[ "$1" != -f ]] || touch "${TEST_TMP}/applied"
+            [[ $1 != list ]] || return 0
+            [[ $1 != -f ]] || touch "${TEST_TMP}/applied"
         }
         apply_rules_nftables >"${TEST_TMP}/output" 2>&1
         [[ -f "${TEST_TMP}/applied" ]]
@@ -73,7 +73,7 @@ case "$1" in
                 esac
                 shift
             done
-            if [[ "${url}" == "${BLOCK_LIST_URL}" ]]; then
+            if [[ ${url} == "${BLOCK_LIST_URL}" ]]; then
                 printf '  # sources\n  %s  ' "${source_url}" >"${output}"
             else
                 printf 'temporarily unavailable\n' >"${output}"
@@ -84,7 +84,7 @@ case "$1" in
         if download_blocklists >"${TEST_TMP}/output" 2>&1; then
             grep -qxF '192.0.2.1' "${BLOCK_LIST_DIR}/${key}"
             cached_mtime="$(stat -c %Y "${BLOCK_LIST_DIR}/${key}")"
-            [[ "${cached_mtime}" == "${original_mtime}" ]]
+            [[ ${cached_mtime} == "${original_mtime}" ]]
             grep -Fq '0 fresh, 1 cached' "${TEST_TMP}/output"
         else
             exit 1
@@ -136,9 +136,9 @@ case "$1" in
                 curl() {
                     local output=''
                     printf '%s\n' "$*" >>"${TEST_TMP}/requests"
-                    [[ "${phase}" == fresh ]] || return 22
+                    [[ ${phase} == fresh ]] || return 22
                     while (($#)); do
-                        if [[ "$1" == -o ]]; then
+                        if [[ $1 == -o ]]; then
                             output="$2"
                             shift
                         fi
@@ -147,27 +147,27 @@ case "$1" in
                     printf '192.0.2.0/24\n' >"${output}"
                 }
                 countries=ipdeny:IT
-                [[ "${phase}" != missing ]] || countries=ipdeny:DE
+                [[ ${phase} != missing ]] || countries=ipdeny:DE
                 main -c "${countries}" -6 false -o "${TEST_TMP}/output"
             ) >"${TEST_TMP}/phase-${phase}.log" 2>&1
             status=$?
             set -e
-            if [[ "${phase}" == missing ]]; then
-                [[ "${status}" != 0 ]]
+            if [[ ${phase} == missing ]]; then
+                [[ ${status} != 0 ]]
             else
-                [[ "${status}" == 0 ]] || {
+                [[ ${status} == 0 ]] || {
                     cat "${TEST_TMP}/phase-${phase}.log" >&2
                     exit 1
                 }
             fi
             cached_file="${TEST_TMP}/output/v4/it.ipdeny.list.v4"
             grep -qxF '192.0.2.0/24' "${cached_file}"
-            if [[ "${phase}" == fresh ]]; then
+            if [[ ${phase} == fresh ]]; then
                 touch -d '2 days ago' "${cached_file}"
                 original_mtime="$(stat -c %Y "${cached_file}")"
             else
                 cached_mtime="$(stat -c %Y "${cached_file}")"
-                [[ "${cached_mtime}" == "${original_mtime}" ]]
+                [[ ${cached_mtime} == "${original_mtime}" ]]
             fi
         done
         [[ ! -e "${TEST_TMP}/wrong" ]]
@@ -206,12 +206,12 @@ case "$1" in
                 }
                 main -c "${provider_family%:*}:IT" -6 "${provider_family#*:}" -o "${TEST_TMP}/${provider_family}"
             ) >"${TEST_TMP}/${provider_family}.log" 2>&1
-            if [[ "${provider_family%:*}" == ripe ]]; then
+            if [[ ${provider_family%:*} == ripe ]]; then
                 grep -qxF '192.0.2.0 - 192.0.2.255' "${TEST_TMP}/${provider_family}/v4/it.ripe.list.v4"
             else
                 grep -qxF '192.0.2.0 - 192.0.2.255' "${TEST_TMP}/${provider_family}/v4/it.nirsoft.list.v4"
             fi
-            if [[ "${provider_family#*:}" == true ]]; then
+            if [[ ${provider_family#*:} == true ]]; then
                 grep -qxF '2001:db8::/32' "${TEST_TMP}/${provider_family}/v6/it.ripe.list.v6"
             else
                 [[ ! -e "${TEST_TMP}/${provider_family}/v6/it.${provider_family%:*}.list.v6" ]]
@@ -229,7 +229,7 @@ case "$1" in
         printf '%s' "${url}" >"${MANUAL_ALLOW_SOURCES_FILE}"
         printf '192.0.2.1\n' >"${ALLOW_SOURCE_DIR_V4}/${key}.v4"
         curl() {
-            while [[ "$1" != -o ]]; do shift; done
+            while [[ $1 != -o ]]; do shift; done
             printf '198.51.100.1\n' >"$2"
         }
         split_ip_families_from_file() {
@@ -241,7 +241,7 @@ case "$1" in
         # Disabling IPv6 also suppresses unused manual-domain AAAA lookups.
         printf 'dual.example BOTH\nv6.example AAAA\n' >"${TEST_TMP}/domains"
         resolve_domain_family_to_file() {
-            [[ "$2" == A ]] || exit 99
+            [[ $2 == A ]] || exit 99
             printf '192.0.2.1\n' >"$3"
         }
         refresh_manual_domain_cache allow "${TEST_TMP}/domains" "${TEST_TMP}/domain-cache/v4" "${TEST_TMP}/domain-cache/v6"

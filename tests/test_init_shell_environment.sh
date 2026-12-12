@@ -27,11 +27,11 @@ configureShellHome "${test_home}" "${current_user}"
 
 grep -Fx '# Existing distribution bashrc' "${test_home}/.bashrc" >/dev/null
 include_count="$(grep -cFx \
-    ". \"\${HOME}/.config/linux-scripts/bashrc\"" "${test_home}/.bashrc")"
-[[ "${include_count}" == 1 ]]
-grep -Fx "[[ -r \"\${HOME}/.profile\" ]] && . \"\${HOME}/.profile\"" \
+    '. "${HOME}/.config/linux-scripts/bashrc"' "${test_home}/.bashrc")"
+[[ ${include_count} == 1 ]]
+grep -Fx '[[ -r "${HOME}/.profile" ]] && . "${HOME}/.profile"' \
     "${test_home}/.bash_profile" >/dev/null
-grep -Fx "[ ! -r \"\${HOME}/.local/bin/env\" ] || . \"\${HOME}/.local/bin/env\"" \
+grep -Fx '[ ! -r "${HOME}/.local/bin/env" ] || . "${HOME}/.local/bin/env"' \
     "${test_home}/.profile" >/dev/null
 grep -Fx 'set completion-ignore-case on' "${test_home}/.inputrc" >/dev/null
 grep -Fx "alias ls='ls --color=auto'" \

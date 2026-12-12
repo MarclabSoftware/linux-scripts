@@ -14,7 +14,7 @@ parseRfkillTargets() {
     local target
 
     output_ref=()
-    [[ -n "${target_list}" ]] || {
+    [[ -n ${target_list} ]] || {
         printf 'CONFIG_RFKILL_TARGETS must not be empty\n' >&2
         return 1
     }
@@ -29,7 +29,7 @@ parseRfkillTargets() {
                 wimax | wwan | gps | fm | nfc)
                 ;;
             *)
-                [[ "${target}" =~ ^[0-9]+$ ]] || {
+                [[ ${target} =~ ^[0-9]+$ ]] || {
                     printf 'Invalid RFKill target: %s\n' \
                         "${target:-<empty>}" >&2
                     return 1

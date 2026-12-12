@@ -53,14 +53,14 @@ systemctl() {
     printf '%s\n' "$*" >>"${systemctl_log}"
     case "$1" in
         cat | disable | enable | restart | start) return 0 ;;
-        is-active) [[ "$2" == --quiet ]] ;;
+        is-active) [[ $2 == --quiet ]] ;;
         *) return 2 ;;
     esac
 }
 
 chronyd() {
     printf '%s\n' "$*" >>"${chronyd_log}"
-    [[ "$1" == -p && "$2" == -f && -r "$3" ]]
+    [[ $1 == -p && $2 == -f && -r $3 ]]
 }
 
 selected_package_manager() {
@@ -79,7 +79,7 @@ grep -qxF 'enable systemd-timesyncd.service' "${systemctl_log}"
 grep -qxF 'restart systemd-timesyncd.service' "${systemctl_log}"
 grep -qxF 'disable chronyd.service' "${systemctl_log}"
 config_mode="$(stat -c '%a' -- "${timesyncd_config}")"
-[[ "${config_mode}" == 644 ]]
+[[ ${config_mode} == 644 ]]
 
 # A repeated policy only starts the selected unit (a no-op when active).
 : >"${systemctl_log}"
@@ -106,7 +106,7 @@ grep -qxF 'enable chronyd.service' "${systemctl_log}"
 grep -qxF 'restart chronyd.service' "${systemctl_log}"
 grep -qxF 'disable systemd-timesyncd.service' "${systemctl_log}"
 config_mode="$(stat -c '%a' -- "${chrony_config}")"
-[[ "${config_mode}" == 644 ]]
+[[ ${config_mode} == 644 ]]
 grep -qE '^-p -f /tmp/' "${chronyd_log}"
 
 : >"${systemctl_log}"

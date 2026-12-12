@@ -116,28 +116,28 @@ done
 
 [[ -r "${SOURCE_DIR}/init.sh" ]] ||
     die "provisioner not found: ${SOURCE_DIR}/init.sh"
-[[ -r "${BOOTSTRAP_FILE}" ]] ||
+[[ -r ${BOOTSTRAP_FILE} ]] ||
     die "bootstrap not found: ${BOOTSTRAP_FILE}"
 
 config_path="$(realpath -e -- "${config_file}" 2>/dev/null)" ||
     die "configuration file does not exist: ${config_file}"
 readonly config_path
-[[ -f "${config_path}" && -r "${config_path}" ]] ||
+[[ -f ${config_path} && -r ${config_path} ]] ||
     die "configuration file is not readable: ${config_path}"
 
 output_path="$(realpath -m -- "${output_file}")"
 source_path="$(realpath -e -- "${SOURCE_DIR}")"
 readonly output_path source_path
-if [[ "${output_path}" == "${source_path}" ||
-    "${output_path}" == "${source_path}/"* ]]; then
+if [[ ${output_path} == "${source_path}" ||
+    ${output_path} == "${source_path}/"* ]]; then
     die "output must be outside ${source_path}"
 fi
-[[ ! -d "${output_path}" ]] || die "output is a directory: ${output_path}"
-[[ "${output_path}" != "${config_path}" ]] || die "output must not overwrite the selected configuration"
+[[ ! -d ${output_path} ]] || die "output is a directory: ${output_path}"
+[[ ${output_path} != "${config_path}" ]] || die "output must not overwrite the selected configuration"
 
 output_dir="${output_path%/*}"
 output_name="${output_path##*/}"
-[[ -n "${output_dir}" ]] || output_dir=/
+[[ -n ${output_dir} ]] || output_dir=/
 mkdir -p -- "${output_dir}"
 
 work_dir="$(mktemp -d -- "${TMPDIR:-/tmp}/linux-init-build.XXXXXXXXXX")"
@@ -145,7 +145,7 @@ temporary_output=""
 
 cleanup() {
     rm -rf -- "${work_dir}"
-    [[ -z "${temporary_output}" ]] || rm -f -- "${temporary_output}"
+    [[ -z ${temporary_output} ]] || rm -f -- "${temporary_output}"
 }
 trap cleanup EXIT
 
@@ -155,7 +155,7 @@ readonly work_dir temporary_output
 stage_dir="${work_dir}/payload"
 payload_archive="${work_dir}/payload.tar.gz"
 mkdir -p -- "${stage_dir}/scripts"
-[[ ! -L "${SOURCE_DIR}" && ! -L "${SOURCE_DIR}/scripts" ]] ||
+[[ ! -L ${SOURCE_DIR} && ! -L "${SOURCE_DIR}/scripts" ]] ||
     die "payload directories must not be symbolic links"
 for payload_file in "${PAYLOAD_FILES[@]}"; do
     [[ -f "${SOURCE_DIR}/${payload_file}" && ! -L "${SOURCE_DIR}/${payload_file}" ]] ||
@@ -182,7 +182,7 @@ grep -Fxq -- "${PAYLOAD_DELIMITER}" "${BOOTSTRAP_FILE}" &&
 TAR_OPTIONS="" GZIP="" tar -czf "${payload_archive}" -C "${stage_dir}" .
 payload_checksum="$(sha256sum -- "${payload_archive}")"
 payload_checksum="${payload_checksum%% *}"
-[[ "${payload_checksum}" =~ ^[[:xdigit:]]{64}$ ]] ||
+[[ ${payload_checksum} =~ ^[[:xdigit:]]{64}$ ]] ||
     die "cannot calculate payload checksum"
 
 # The outer subshell makes paste safe: Bash reads the complete compound command

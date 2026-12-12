@@ -9,7 +9,7 @@
 
 set -Eeuo pipefail
 
-if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
 Usage: npm_cleaner.sh [--check-config]
 Configuration: npm_cleaner.env or NPM_CLEANER_ENV_FILE.
@@ -37,8 +37,8 @@ load_environment() {
     local env_file="${NPM_CLEANER_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -52,11 +52,11 @@ load_environment() {
 }
 
 validate_non_negative_integer() {
-    [[ "$2" =~ ^[0-9]+$ ]] || die "$1 must be a non-negative integer"
+    [[ $2 =~ ^[0-9]+$ ]] || die "$1 must be a non-negative integer"
 }
 
 remove_file() {
-    if [[ "${DRY_RUN}" == "1" ]]; then
+    if [[ ${DRY_RUN} == "1" ]]; then
         log DRY-RUN "Would remove: $1"
     else
         log INFO "Removing: $1"
@@ -71,7 +71,7 @@ clean_aged_files() {
     local file
     local scan_file
 
-    [[ -d "${directory}" ]] || return 0
+    [[ -d ${directory} ]] || return 0
     scan_file="$(mktemp "${WORK_DIR}/aged.XXXXXX")"
     find "${directory}" -type f -name "${pattern}" -mtime "+${days}" -print0 \
         >"${scan_file}" || die "cannot scan directory: ${directory}"
@@ -83,7 +83,7 @@ clean_aged_files() {
 certificate_version() {
     local filename="${1##*/}"
 
-    if [[ "${filename}" =~ ^(privkey|cert|chain|fullchain)([0-9]+)\.pem$ ]]; then
+    if [[ ${filename} =~ ^(privkey|cert|chain|fullchain)([0-9]+)\.pem$ ]]; then
         printf '%s\n' "${BASH_REMATCH[2]}"
     else
         printf '%s\n' '-1'
@@ -103,7 +103,7 @@ clean_certificate_archive() {
     current_target="$(readlink -f -- "${live_key}")" ||
         die "cannot resolve live certificate link: ${live_key}"
     current_version="$(certificate_version "${current_target}")"
-    [[ "${current_version}" != "-1" ]] ||
+    [[ ${current_version} != "-1" ]] ||
         die "unexpected Certbot archive filename: ${current_target}"
     minimum_version=$((current_version - KEEP_OLD_VERSIONS))
     ((minimum_version > 0)) || return 0
@@ -114,7 +114,7 @@ clean_certificate_archive() {
 
     while IFS= read -r -d '' archive_file; do
         archive_version="$(certificate_version "${archive_file}")"
-        [[ "${archive_version}" != "-1" ]] || continue
+        [[ ${archive_version} != "-1" ]] || continue
         if ((archive_version < minimum_version)); then
             remove_file "${archive_file}"
         fi
@@ -146,19 +146,19 @@ readonly KEEP_CSR_DAYS="${NPM_CLEANER_KEEP_CSR_DAYS:-180}"
 readonly KEEP_KEYS_DAYS="${NPM_CLEANER_KEEP_KEYS_DAYS:-180}"
 readonly DRY_RUN="${NPM_CLEANER_DRY_RUN:-1}"
 
-[[ -n "${LETSENCRYPT_DIR}" ]] ||
+[[ -n ${LETSENCRYPT_DIR} ]] ||
     die "NPM_CLEANER_LETSENCRYPT_DIR is required"
-[[ "${LETSENCRYPT_DIR}" == /* ]] ||
+[[ ${LETSENCRYPT_DIR} == /* ]] ||
     die "NPM_CLEANER_LETSENCRYPT_DIR must be an absolute path"
 validate_non_negative_integer NPM_CLEANER_KEEP_OLD_VERSIONS "${KEEP_OLD_VERSIONS}"
 validate_non_negative_integer NPM_CLEANER_KEEP_CSR_DAYS "${KEEP_CSR_DAYS}"
 validate_non_negative_integer NPM_CLEANER_KEEP_KEYS_DAYS "${KEEP_KEYS_DAYS}"
-[[ "${DRY_RUN}" == "0" || "${DRY_RUN}" == "1" ]] ||
+[[ ${DRY_RUN} == "0" || ${DRY_RUN} == "1" ]] ||
     die "NPM_CLEANER_DRY_RUN must be 0 or 1"
 
 case "${1:-}" in
     --check-config)
-        [[ -d "${LETSENCRYPT_DIR}" ]] ||
+        [[ -d ${LETSENCRYPT_DIR} ]] ||
             die "Let's Encrypt directory does not exist: ${LETSENCRYPT_DIR}"
         printf 'npm_cleaner configuration is valid\n'
         exit 0
@@ -167,7 +167,7 @@ case "${1:-}" in
     *) die "unknown argument: $1" ;;
 esac
 
-[[ -d "${LETSENCRYPT_DIR}" ]] ||
+[[ -d ${LETSENCRYPT_DIR} ]] ||
     die "Let's Encrypt directory does not exist: ${LETSENCRYPT_DIR}"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/npm_cleaner.XXXXXX")"

@@ -4,7 +4,7 @@
 # Usage: unbound_update_root_hints.sh HINTS_FILE CONFIG_FILE CONTROL_SOCKET
 set -Eeuo pipefail
 
-if [[ "${BASH_SOURCE[0]}" == "$0" && ("${1:-}" == --help || "${1:-}" == -h) ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
     cat <<'HELP'
 Usage: unbound_update_root_hints.sh HINTS_FILE CONFIG_FILE CONTROL_SOCKET
 Update the public root hints, validate Unbound, then reload it. All paths must
@@ -24,9 +24,9 @@ die() {
 (($# == 3)) || die "expected HINTS_FILE CONFIG_FILE CONTROL_SOCKET"
 hints_file="$1" config_file="$2" control_socket="$3"
 for path in "${hints_file}" "${config_file}" "${control_socket}"; do
-    [[ "${path}" == /* ]] || die "paths must be absolute"
+    [[ ${path} == /* ]] || die "paths must be absolute"
 done
-[[ ! -L "${hints_file}" && (! -e "${hints_file}" || -f "${hints_file}") ]] || die "hints must be a regular file"
+[[ ! -L ${hints_file} && (! -e ${hints_file} || -f ${hints_file}) ]] || die "hints must be a regular file"
 
 work_dir="$(mktemp -d -- "${hints_file%/*}/.root-hints.XXXXXX")"
 published=false committed=false had_previous=false
@@ -34,8 +34,8 @@ published=false committed=false had_previous=false
 finish() {
     local status=$? recovery_failed=0
     trap - EXIT HUP INT TERM
-    if [[ "${published}" == true && "${committed}" != true ]]; then
-        if [[ "${had_previous}" == true ]]; then
+    if [[ ${published} == true && ${committed} != true ]]; then
+        if [[ ${had_previous} == true ]]; then
             ln -- "${work_dir}/previous" "${work_dir}/restore" &&
                 mv -fT -- "${work_dir}/restore" "${hints_file}" || recovery_failed=1
         else
@@ -65,7 +65,7 @@ curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
 [[ -s "${work_dir}/candidate" ]] || die "downloaded root hints are empty"
 grep -Eq '^[.][[:space:]]+[0-9]+[[:space:]]+(IN[[:space:]]+)?NS[[:space:]]+' "${work_dir}/candidate" ||
     die "downloaded file contains no root NS records"
-if [[ -f "${hints_file}" ]]; then
+if [[ -f ${hints_file} ]]; then
     if cmp -s -- "${hints_file}" "${work_dir}/candidate"; then
         printf 'Unbound root hints are unchanged\n'
         exit 0

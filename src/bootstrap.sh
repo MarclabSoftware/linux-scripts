@@ -20,9 +20,9 @@ linux_init_die() {
 linux_init_cleanup() {
     local temporary_parent
 
-    [[ -n "${LINUX_INIT_WORK_DIR}" ]] || return 0
+    [[ -n ${LINUX_INIT_WORK_DIR} ]] || return 0
     temporary_parent="${LINUX_INIT_WORK_DIR%/*}"
-    [[ "${LINUX_INIT_WORK_DIR}" == "${temporary_parent}"/linux-init.* ]] || {
+    [[ ${LINUX_INIT_WORK_DIR} == "${temporary_parent}"/linux-init.* ]] || {
         printf 'linux-init: refusing unsafe cleanup path: %s\n' \
             "${LINUX_INIT_WORK_DIR}" >&2
         return 1
@@ -53,7 +53,7 @@ linux_init_validate_archive_paths() {
             *) ;;
         esac
     done <"${listing_file}"
-    [[ "${found_entry}" == true ]] || {
+    [[ ${found_entry} == true ]] || {
         printf 'linux-init: embedded archive is empty\n' >&2
         return 1
     }
@@ -67,8 +67,8 @@ linux_init_run_provisioner() {
 
     # Syntax-only commands need no privilege escalation. Preflight is
     # read-only but audits protected account files and therefore runs as root.
-    if [[ "${1:-}" == "--check-config" ||
-        "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+    if [[ ${1:-} == "--check-config" ||
+        ${1:-} == "--help" || ${1:-} == "-h" ]]; then
         provisioner_command=(
             env BASH_ENV=/dev/null
             bash --noprofile --norc "${init_script}" "$@"
@@ -104,7 +104,7 @@ linux_init_run_provisioner() {
 
 linux_init_main() {
     if (($# < 1)) ||
-        [[ ! "$1" =~ ^[[:xdigit:]]{64}$ ]]; then
+        [[ ! $1 =~ ^[[:xdigit:]]{64}$ ]]; then
         linux_init_die "invalid embedded archive checksum"
     fi
 
@@ -121,7 +121,7 @@ linux_init_main() {
 
     temporary_parent="$(readlink -f -- "${TMPDIR:-/tmp}")" ||
         linux_init_die "cannot resolve the temporary directory"
-    [[ -d "${temporary_parent}" && -w "${temporary_parent}" ]] ||
+    [[ -d ${temporary_parent} && -w ${temporary_parent} ]] ||
         linux_init_die \
             "temporary directory is not writable: ${temporary_parent}"
 
@@ -144,7 +144,7 @@ linux_init_main() {
     actual_checksum="$(sha256sum -- "${archive_file}")" ||
         linux_init_die "cannot checksum the embedded archive"
     actual_checksum="${actual_checksum%% *}"
-    [[ "${actual_checksum}" == "${expected_checksum,,}" ]] ||
+    [[ ${actual_checksum} == "${expected_checksum,,}" ]] ||
         linux_init_die \
             "embedded archive checksum mismatch; paste or file is corrupted"
 
@@ -159,8 +159,8 @@ linux_init_main() {
     fi
 
     init_script="${payload_dir}/init.sh"
-    [[ -f "${init_script}" && -r "${init_script}" &&
-        ! -L "${init_script}" ]] ||
+    [[ -f ${init_script} && -r ${init_script} &&
+        ! -L ${init_script} ]] ||
         linux_init_die "embedded init.sh is missing or unsafe"
     [[ -f "${payload_dir}/init.env" &&
         ! -L "${payload_dir}/init.env" ]] ||

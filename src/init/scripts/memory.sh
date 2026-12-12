@@ -15,17 +15,17 @@ validateMemoryConfiguration() {
     local zram_enabled="${CONFIG_MEMORY_ZRAM_ENABLED:-}"
     local zram_size="${CONFIG_MEMORY_ZRAM_SIZE:-}"
 
-    if ! [[ "${swappiness}" =~ ^[0-9]+$ ]] ||
+    if ! [[ ${swappiness} =~ ^[0-9]+$ ]] ||
         ((10#${swappiness} > 200)); then
         printf 'CONFIG_MEMORY_SWAPPINESS must be an integer from 0 to 200\n' >&2
         return 1
     fi
-    if ! [[ "${page_cluster}" =~ ^[0-9]+$ ]] ||
+    if ! [[ ${page_cluster} =~ ^[0-9]+$ ]] ||
         ((10#${page_cluster} > 31)); then
         printf 'CONFIG_MEMORY_PAGE_CLUSTER must be an integer from 0 to 31\n' >&2
         return 1
     fi
-    [[ -z "${overcommit_memory}" || "${overcommit_memory}" =~ ^[012]$ ]] || {
+    [[ -z ${overcommit_memory} || ${overcommit_memory} =~ ^[012]$ ]] || {
         printf 'CONFIG_MEMORY_OVERCOMMIT_MEMORY must be empty, 0, 1 or 2\n' >&2
         return 1
     }
@@ -37,17 +37,17 @@ validateMemoryConfiguration() {
             ;;
     esac
 
-    [[ "${zram_enabled}" == true ]] || return 0
+    [[ ${zram_enabled} == true ]] || return 0
 
-    [[ -n "${zram_size}" &&
-        "${zram_size}" != *$'\n'* &&
-        "${zram_size}" != *$'\r'* &&
-        "${zram_size}" =~ ^[[:alnum:]_+*/%().,[:space:]-]+$ ]] || {
+    [[ -n ${zram_size} &&
+        ${zram_size} != *$'\n'* &&
+        ${zram_size} != *$'\r'* &&
+        ${zram_size} =~ ^[[:alnum:]_+*/%().,[:space:]-]+$ ]] || {
         printf 'CONFIG_MEMORY_ZRAM_SIZE is not a safe zram-size expression\n' >&2
         return 1
     }
-    [[ -z "${compression}" ||
-        "${compression}" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
+    [[ -z ${compression} ||
+        ${compression} =~ ^[a-z0-9][a-z0-9_-]*$ ]] || {
         printf 'CONFIG_MEMORY_ZRAM_COMPRESSION_ALGORITHM must be empty or an algorithm name\n' >&2
         return 1
     }
@@ -76,7 +76,7 @@ configureMemory() {
     )
     local -a zram_lines=()
 
-    [[ -z "${root}" || "${root}" == /* ]] || {
+    [[ -z ${root} || ${root} == /* ]] || {
         printf 'configureMemory: test root must be absolute\n' >&2
         return 2
     }
@@ -91,7 +91,7 @@ configureMemory() {
     checkCommand systemctl
     checkCommand sysctl
 
-    if [[ -n "${overcommit_memory}" ]]; then
+    if [[ -n ${overcommit_memory} ]]; then
         sysctl_lines+=("vm.overcommit_memory = ${overcommit_memory}")
     fi
     printf '%s\n' "${sysctl_lines[@]}" |
@@ -99,13 +99,13 @@ configureMemory() {
     rm -f -- "${legacy_sysctl_conf}"
     sysctl --load="${sysctl_conf}"
 
-    if [[ "${zram_enabled}" == true ]]; then
+    if [[ ${zram_enabled} == true ]]; then
         zram_lines=(
             '# Managed by linux-scripts init.'
             '[zram0]'
             "zram-size = ${zram_size}"
         )
-        if [[ -n "${compression}" ]]; then
+        if [[ -n ${compression} ]]; then
             zram_lines+=("compression-algorithm = ${compression}")
         fi
         zram_lines+=('swap-priority = 100')

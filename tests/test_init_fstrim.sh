@@ -52,9 +52,9 @@ grep -qxF 'ACTION=="add|change", SUBSYSTEM=="scsi_disk", ATTRS{idVendor}=="1234"
     "${rules_file}"
 grep -qxF 'ACTION=="add|change", SUBSYSTEM=="scsi_disk", ATTRS{idVendor}=="abcd", ATTRS{idProduct}=="0123", TEST=="provisioning_mode", ATTR{provisioning_mode}="unmap"' \
     "${rules_file}"
-[[ ! -e "${legacy_rule}" ]]
+[[ ! -e ${legacy_rule} ]]
 rules_mode="$(stat -c '%a' -- "${rules_file}")"
-[[ "${rules_mode}" == 644 ]]
+[[ ${rules_mode} == 644 ]]
 grep -qxF 'udevadm control --reload-rules' "${command_log}"
 grep -qxF 'systemctl enable --now fstrim.timer' "${command_log}"
 if grep -q 'udevadm trigger\|fstrim --all\|fstrim -a' "${command_log}"; then
@@ -66,7 +66,7 @@ fi
 : >"${command_log}"
 CONFIG_FSTRIM_USB_UNMAP_IDS=()
 configureFstrim "${TEST_TMP}" >/dev/null
-[[ ! -e "${rules_file}" ]]
+[[ ! -e ${rules_file} ]]
 grep -qxF 'udevadm control --reload-rules' "${command_log}"
 grep -qxF 'systemctl enable --now fstrim.timer' "${command_log}"
 

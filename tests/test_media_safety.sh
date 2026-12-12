@@ -39,9 +39,9 @@ ffmpeg -nostdin -v error -f lavfi -i testsrc=size=32x32:rate=5:duration=1 \
 before="$(sha256sum <"${TEST_TMP}/pcm/sample.mp4")"
 "${MEDIA_DIR}/standardize_mp4.sh" "${TEST_TMP}/pcm" >/dev/null 2>&1
 after="$(sha256sum <"${TEST_TMP}/pcm/sample.mp4.ORIGINAL")"
-[[ "${before}" == "${after}" ]]
+[[ ${before} == "${after}" ]]
 codec="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "${TEST_TMP}/pcm/sample.mp4")"
-[[ "${codec}" == aac ]]
+[[ ${codec} == aac ]]
 
 ffmpeg -nostdin -v error -f lavfi -i color=red:size=32x32:rate=15:duration=0.066667 \
     -frames:v 1 -c:v libx264 -threads 1 "${TEST_TMP}/small/tiny.mp4"

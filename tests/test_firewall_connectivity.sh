@@ -20,8 +20,8 @@ export IP_BLOCKER_ENV_FILE=/nonexistent GEOIP_ENV_FILE=/nonexistent
     dig() {
         [[ " $* " == *' +time=2 '* && " $* " == *' +tries=1 '* ]] || exit 94
         printf 'query\n' >>"${TEST_TMP}/dns"
-        [[ "${*: -1}" != A ]] || printf 'edge.lists.example.net.\n192.0.2.80\n'
-        [[ "${*: -1}" != AAAA ]] || printf ';; communications error: timed out\n2001:db8::80\n'
+        [[ ${*: -1} != A ]] || printf 'edge.lists.example.net.\n192.0.2.80\n'
+        [[ ${*: -1} != AAAA ]] || printf ';; communications error: timed out\n2001:db8::80\n'
     }
     declare -a opts=() cached=()
     build_resolve_options_for_url https://fresh.example opts
@@ -44,13 +44,13 @@ for outcome in failed second_attempt; do
         curl() {
             calls=$((calls + 1))
             [[ " $* " == *' --connect-timeout 10 --max-time 30 '* ]]
-            [[ "${outcome}" == second_attempt && "${calls}" == 2 ]]
+            [[ ${outcome} == second_attempt && ${calls} == 2 ]]
         }
         sleep() { slept+="$1 "; }
         if download_file https://lists.example/test "${TEST_TMP}/partial"; then
-            [[ "${outcome}" == second_attempt && "${calls}" == 2 && "${slept}" == '2 ' ]]
+            [[ ${outcome} == second_attempt && ${calls} == 2 && ${slept} == '2 ' ]]
         else
-            [[ "${outcome}" == failed && "${calls}" == 3 && "${slept}" == '2 4 ' ]]
+            [[ ${outcome} == failed && ${calls} == 3 && ${slept} == '2 4 ' ]]
         fi
     )
 done
@@ -73,7 +73,7 @@ for cache in ready missing; do
         nft() { :; }
         generate_ip_list() {
             touch "${TEST_TMP}/generated-${cache}"
-            [[ "${cache}" == ready ]] || die 'No validated cache'
+            [[ ${cache} == ready ]] || die 'No validated cache'
         }
         apply_rules_nftables() { touch "${TEST_TMP}/applied-${cache}"; }
         main
@@ -84,10 +84,10 @@ for cache in ready missing; do
         cat "${TEST_TMP}/flow-${cache}.log" >&2
         exit 1
     }
-    if [[ "${cache}" == ready ]]; then
-        [[ "${status}" == 0 && -f "${TEST_TMP}/applied-${cache}" ]]
+    if [[ ${cache} == ready ]]; then
+        [[ ${status} == 0 && -f "${TEST_TMP}/applied-${cache}" ]]
     else
-        [[ "${status}" != 0 && ! -e "${TEST_TMP}/applied-${cache}" ]]
+        [[ ${status} != 0 && ! -e "${TEST_TMP}/applied-${cache}" ]]
     fi
 done
 

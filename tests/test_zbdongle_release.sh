@@ -21,7 +21,7 @@ RUN_DIR="${TEST_TMP}"
 curl() {
     local destination=""
     while (($#)); do
-        if [[ "$1" == -o ]]; then
+        if [[ $1 == -o ]]; then
             destination="$2"
             shift
         fi
@@ -46,7 +46,7 @@ if mode in ('nvm_only', 'both'):
 release = {'tag_name': 'test|' if mode == 'invalid' else 'test', 'assets': [app, nvm]}
 pathlib.Path(path).write_text(json.dumps(release))
 PY
-    if [[ "${mode}" == invalid ]]; then
+    if [[ ${mode} == invalid ]]; then
         set +e
         (
             set -e
@@ -54,23 +54,23 @@ PY
         ) >/dev/null 2>&1
         status=$?
         set -e
-        [[ "${status}" != 0 ]]
+        [[ ${status} != 0 ]]
         continue
     fi
     recovery_assets >/dev/null
-    [[ "${RECOVERY_TAG}" == test ]]
-    [[ "${APP_URL}" == https://example.com/app.gbl && "${NVM3_URL}" == https://example.com/nvm.gbl ]]
-    [[ "${APP_ASSET}" == EFR32MG21A020F768IM32_app_clear_0_786432_8192_16384.gbl ]]
-    [[ "${NVM3_ASSET}" == EFR32MG21A020F768IM32_nvm3_clear_0_786432_8192_16384_32768.gbl ]]
-    if [[ "${mode}" == app_only || "${mode}" == both ]]; then
-        [[ "${APP_SHA}" =~ ^a{64}$ ]]
+    [[ ${RECOVERY_TAG} == test ]]
+    [[ ${APP_URL} == https://example.com/app.gbl && ${NVM3_URL} == https://example.com/nvm.gbl ]]
+    [[ ${APP_ASSET} == EFR32MG21A020F768IM32_app_clear_0_786432_8192_16384.gbl ]]
+    [[ ${NVM3_ASSET} == EFR32MG21A020F768IM32_nvm3_clear_0_786432_8192_16384_32768.gbl ]]
+    if [[ ${mode} == app_only || ${mode} == both ]]; then
+        [[ ${APP_SHA} =~ ^a{64}$ ]]
     else
-        [[ -z "${APP_SHA}" ]]
+        [[ -z ${APP_SHA} ]]
     fi
-    if [[ "${mode}" == nvm_only || "${mode}" == both ]]; then
-        [[ "${NVM3_SHA}" =~ ^b{64}$ ]]
+    if [[ ${mode} == nvm_only || ${mode} == both ]]; then
+        [[ ${NVM3_SHA} =~ ^b{64}$ ]]
     else
-        [[ -z "${NVM3_SHA}" ]]
+        [[ -z ${NVM3_SHA} ]]
     fi
 done
 # Probe failure must preserve the caller's shell options; flash output must be
@@ -87,7 +87,7 @@ FLASHER_STATUS=3
 set +e
 probe failure >/dev/null
 probe_status=$?
-[[ $- != *e* && "${probe_status}" == 3 ]] || exit 1
+[[ $- != *e* && ${probe_status} == 3 ]] || exit 1
 set -e
 flash /tmp/synthetic app-clear 1 >/dev/null
 FLASHER_STATUS=0

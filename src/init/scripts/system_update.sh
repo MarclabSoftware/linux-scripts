@@ -52,7 +52,7 @@ parse_package_list() {
     local package
 
     output_ref=()
-    [[ -n "${package_list}" ]] || return 0
+    [[ -n ${package_list} ]] || return 0
 
     IFS=, read -r -a raw_packages <<<"${package_list}"
     for package in "${raw_packages[@]}"; do
@@ -60,7 +60,7 @@ parse_package_list() {
         # as part of a package name.
         package="${package#"${package%%[![:space:]]*}"}"
         package="${package%"${package##*[![:space:]]}"}"
-        [[ -n "${package}" ]] || {
+        [[ -n ${package} ]] || {
             printf 'Package lists must not contain empty entries\n' >&2
             return 1
         }
@@ -71,8 +71,8 @@ parse_package_list() {
 zram_package_name() {
     local package_manager="$1"
 
-    [[ "${CONFIG_INIT_MEMORY_CONFIGURE:-false}" == true &&
-        "${CONFIG_MEMORY_ZRAM_ENABLED:-false}" == true ]] || return 0
+    [[ ${CONFIG_INIT_MEMORY_CONFIGURE:-false} == true &&
+        ${CONFIG_MEMORY_ZRAM_ENABLED:-false} == true ]] || return 0
 
     case "${package_manager}" in
         pacman)
@@ -92,7 +92,7 @@ zram_package_name() {
 ntp_package_name() {
     local package_manager="$1"
 
-    [[ "${CONFIG_INIT_NTP_CUSTOMIZATION:-false}" == true ]] || return 0
+    [[ ${CONFIG_INIT_NTP_CUSTOMIZATION:-false} == true ]] || return 0
 
     case "${CONFIG_NTP_BACKEND:-}:${package_manager}" in
         chrony:pacman | chrony:apt)
@@ -119,7 +119,7 @@ check_arch_config_updates() {
         printf 'Unable to check for pacnew/pacsave files\n' >&2
         return 1
     }
-    if [[ -n "${pending_files}" ]]; then
+    if [[ -n ${pending_files} ]]; then
         printf 'Resolve these package configuration files, then run init again:\n%s\n' \
             "${pending_files}" >&2
         return 1
@@ -138,9 +138,9 @@ update_arch_system() {
     # sudo and no partial upgrade.
     parse_package_list "${CONFIG_PACMAN_PACKAGES:-}" packages
     zram_package="$(zram_package_name pacman)"
-    [[ -z "${zram_package}" ]] || packages+=("${zram_package}")
+    [[ -z ${zram_package} ]] || packages+=("${zram_package}")
     ntp_package="$(ntp_package_name pacman)"
-    [[ -z "${ntp_package}" ]] || packages+=("${ntp_package}")
+    [[ -z ${ntp_package} ]] || packages+=("${ntp_package}")
     pacman -Syu --needed sudo pacman-contrib "${packages[@]}"
     checkCommand sudo
 
@@ -154,7 +154,7 @@ update_arch_system() {
 }
 
 docker_debian_codename() (
-    if (($# != 1)) || [[ ! -r "$1" ]]; then
+    if (($# != 1)) || [[ ! -r $1 ]]; then
         printf 'docker_debian_codename: expected a readable os-release file\n' >&2
         return 2
     fi
@@ -172,7 +172,7 @@ docker_debian_codename() (
             return 1
             ;;
     esac
-    [[ "${VERSION_CODENAME}" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || {
+    [[ ${VERSION_CODENAME} =~ ^[a-z0-9][a-z0-9.-]*$ ]] || {
         printf 'Invalid or missing Debian VERSION_CODENAME\n' >&2
         return 1
     }
@@ -181,9 +181,9 @@ docker_debian_codename() (
 
 render_docker_apt_source() {
     if (($# != 3)) ||
-        [[ ! "$1" =~ ^[a-z0-9][a-z0-9.-]*$ ]] ||
-        [[ ! "$2" =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
-        [[ "$3" != /* || "$3" == *[[:space:]]* ]]; then
+        [[ ! $1 =~ ^[a-z0-9][a-z0-9.-]*$ ]] ||
+        [[ ! $2 =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
+        [[ $3 != /* || $3 == *[[:space:]]* ]]; then
         printf 'render_docker_apt_source: expected CODENAME ARCH ABSOLUTE_KEY_PATH\n' >&2
         return 2
     fi
@@ -200,15 +200,15 @@ EOF
 }
 
 migrate_legacy_docker_apt_source() {
-    if (($# != 1)) || [[ "$1" != /* ]]; then
+    if (($# != 1)) || [[ $1 != /* ]]; then
         printf 'migrate_legacy_docker_apt_source: expected an absolute path\n' >&2
         return 2
     fi
 
     local legacy_source="$1"
 
-    [[ -e "${legacy_source}" || -L "${legacy_source}" ]] || return 0
-    [[ -f "${legacy_source}" && ! -L "${legacy_source}" ]] || {
+    [[ -e ${legacy_source} || -L ${legacy_source} ]] || return 0
+    [[ -f ${legacy_source} && ! -L ${legacy_source} ]] || {
         printf 'Legacy Docker APT source is not a regular file: %s\n' \
             "${legacy_source}" >&2
         return 1
@@ -238,7 +238,7 @@ configure_docker_apt_repository() {
     local architecture codename path source_content temporary_key
 
     for path in "${key_file}" "${source_file}" "${legacy_source}"; do
-        [[ "${path}" == /* ]] || {
+        [[ ${path} == /* ]] || {
             printf 'Docker APT paths must be absolute: %s\n' "${path}" >&2
             return 2
         }
@@ -246,7 +246,7 @@ configure_docker_apt_repository() {
 
     codename="$(docker_debian_codename "${os_release}")" || return
     architecture="$(dpkg --print-architecture)" || return
-    [[ "${architecture}" =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
+    [[ ${architecture} =~ ^[a-z0-9][a-z0-9-]*$ ]] || {
         printf 'Invalid Debian package architecture: %s\n' \
             "${architecture}" >&2
         return 1
@@ -290,10 +290,10 @@ update_debian_system() {
 
     parse_package_list "${CONFIG_APT_PACKAGES:-}" packages
     zram_package="$(zram_package_name apt)"
-    [[ -z "${zram_package}" ]] || packages+=("${zram_package}")
+    [[ -z ${zram_package} ]] || packages+=("${zram_package}")
     ntp_package="$(ntp_package_name apt)"
-    [[ -z "${ntp_package}" ]] || packages+=("${ntp_package}")
-    if [[ "${CONFIG_INIT_SRV_DOCKER_ENABLE:-false}" == true ]]; then
+    [[ -z ${ntp_package} ]] || packages+=("${ntp_package}")
+    if [[ ${CONFIG_INIT_SRV_DOCKER_ENABLE:-false} == true ]]; then
         printf '\nInstalling Docker repository prerequisites\n'
         apt-get install -- ca-certificates curl
         checkCommand curl
@@ -326,7 +326,7 @@ check_debian_package_state() {
         printf 'Unable to audit the dpkg database\n' >&2
         return 1
     }
-    if [[ -n "${audit_output}" ]]; then
+    if [[ -n ${audit_output} ]]; then
         printf 'Resolve these dpkg issues, then run init again:\n%s\n' \
             "${audit_output}" >&2
         return 1
@@ -337,7 +337,7 @@ selected_package_manager() {
     # shellcheck disable=SC2154
     local package_manager="${CONFIG_PACKAGE_MANAGER}"
 
-    if [[ "${package_manager}" == auto ]]; then
+    if [[ ${package_manager} == auto ]]; then
         package_manager="$(detect_package_manager)"
     fi
     printf '%s\n' "${package_manager}"

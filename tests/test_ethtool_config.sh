@@ -36,6 +36,6 @@ chmod 0600 "${env_file}"
 mkdir -p -- "${TEST_DIR}/sys/class/net/enp1s0" "${TEST_DIR}/sys/class/net/lo"
 printf 'ETHTOOL_SYSFS_NET_DIR=%s\n' "${TEST_DIR}/sys/class/net" >>"${env_file}"
 dry_run_output="$(ETHTOOL_ENV_FILE="${env_file}" "${SCRIPT}" --dry-run)"
-[[ "${dry_run_output}" == "ethtool -K enp1s0 rx-udp-gro-forwarding on" ]]
+[[ ${dry_run_output} == "ethtool -K enp1s0 rx-udp-gro-forwarding on" ]]
 
 printf 'ethtool configuration tests passed\n'

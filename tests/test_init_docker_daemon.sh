@@ -38,18 +38,18 @@ SYSTEMCTL_LOG="${TEST_TMP}/systemctl.log"
 : >"${SYSTEMCTL_LOG}"
 
 dockerd() {
-    [[ "$1" == --validate && "$2" == --config-file && -f "$3" ]]
-    [[ "${DOCKER_VALIDATE_FAIL}" != true ]]
+    [[ $1 == --validate && $2 == --config-file && -f $3 ]]
+    [[ ${DOCKER_VALIDATE_FAIL} != true ]]
 }
 
 systemctl() {
     case "$1" in
         is-active)
-            [[ "${DOCKER_ACTIVE}" == true && "${3:-}" == docker.service ]]
+            [[ ${DOCKER_ACTIVE} == true && ${3:-} == docker.service ]]
             ;;
         restart)
             printf 'restart %s\n' "$2" >>"${SYSTEMCTL_LOG}"
-            if [[ "${SYSTEMCTL_FAIL_NEXT_RESTART}" == true ]]; then
+            if [[ ${SYSTEMCTL_FAIL_NEXT_RESTART} == true ]]; then
                 SYSTEMCTL_FAIL_NEXT_RESTART=false
                 return 1
             fi
@@ -75,13 +75,13 @@ grep -Fx 'restart docker.service' "${SYSTEMCTL_LOG}" >/dev/null
 chmod 0600 -- "${target}"
 configureDockerDaemon "${target}" >/dev/null
 target_mode="$(stat -c %a -- "${target}")"
-[[ ! -s "${SYSTEMCTL_LOG}" && "${target_mode}" == 644 ]]
+[[ ! -s ${SYSTEMCTL_LOG} && ${target_mode} == 644 ]]
 
 # An inactive daemon remains inactive; activation belongs to init's service flags.
 DOCKER_ACTIVE=false
 CONFIG_DOCKER_LOG_DRIVER=json-file
 configureDockerDaemon "${target}" >/dev/null
-[[ ! -s "${SYSTEMCTL_LOG}" ]]
+[[ ! -s ${SYSTEMCTL_LOG} ]]
 DOCKER_ACTIVE=true
 CONFIG_DOCKER_LOG_DRIVER=local
 

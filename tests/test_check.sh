@@ -81,7 +81,7 @@ PATH="${TEST_TMP}/bin:${PATH}" bash "${TEST_TMP}/check.sh" --static >"${TEST_TMP
 grep -qxF 'Selected checks passed' "${TEST_TMP}/output"
 for failure in scripts examples python rules all; do
     selector=--static
-    [[ "${failure}" != all ]] || selector=--secrets
+    [[ ${failure} != all ]] || selector=--secrets
     if FAIL_LISTING="${failure}" PATH="${TEST_TMP}/bin:${PATH}" \
         bash "${TEST_TMP}/check.sh" "${selector}" >"${TEST_TMP}/output" 2>&1; then
         printf 'check accepted a partial %s listing\n' "${failure}" >&2

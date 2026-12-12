@@ -33,8 +33,8 @@ load_environment() {
     local env_file="${ETHTOOL_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -58,7 +58,7 @@ validate_config() {
     local pattern setting
     local -a patterns settings
 
-    [[ "${SYSFS_NET_DIR}" == /* ]] ||
+    [[ ${SYSFS_NET_DIR} == /* ]] ||
         die "ETHTOOL_SYSFS_NET_DIR must be an absolute path"
     IFS=' ' read -r -a patterns <<<"${INTERFACE_PATTERNS}"
     IFS=' ' read -r -a settings <<<"${FEATURE_SETTINGS}"
@@ -66,11 +66,11 @@ validate_config() {
     ((${#settings[@]} > 0)) || die "ETHTOOL_FEATURE_SETTINGS must not be empty"
 
     for pattern in "${patterns[@]}"; do
-        [[ "${pattern}" =~ ^[A-Za-z0-9_.?*-]+$ ]] ||
+        [[ ${pattern} =~ ^[A-Za-z0-9_.?*-]+$ ]] ||
             die "invalid interface pattern: ${pattern}"
     done
     for setting in "${settings[@]}"; do
-        [[ "${setting}" =~ ^[A-Za-z0-9_-]+=(on|off)$ ]] ||
+        [[ ${setting} =~ ^[A-Za-z0-9_-]+=(on|off)$ ]] ||
             die "invalid feature setting: ${setting}"
     done
 }
@@ -93,11 +93,11 @@ case "${1:-}" in
 esac
 
 validate_config
-if [[ "${DRY_RUN}" == "0" ]]; then
+if [[ ${DRY_RUN} == "0" ]]; then
     ((EUID == 0)) || die "run this script as root"
     command -v ethtool >/dev/null 2>&1 || die "required command not found: ethtool"
 fi
-[[ -d "${SYSFS_NET_DIR}" ]] || die "network sysfs directory not found: ${SYSFS_NET_DIR}"
+[[ -d ${SYSFS_NET_DIR} ]] || die "network sysfs directory not found: ${SYSFS_NET_DIR}"
 
 IFS=' ' read -r -a patterns <<<"${INTERFACE_PATTERNS}"
 IFS=' ' read -r -a settings <<<"${FEATURE_SETTINGS}"
@@ -109,7 +109,7 @@ for pattern in "${patterns[@]}"; do
     # the configured sysfs network directory.
     for interface_path in "${SYSFS_NET_DIR}"/${pattern}; do
         interface_name="${interface_path##*/}"
-        [[ "${interface_name}" != "lo" && -z "${processed[${interface_name}]:-}" ]] ||
+        [[ ${interface_name} != "lo" && -z ${processed[${interface_name}]:-} ]] ||
             continue
         processed["${interface_name}"]=1
         ((++matched))
@@ -117,7 +117,7 @@ for pattern in "${patterns[@]}"; do
         for setting in "${settings[@]}"; do
             feature="${setting%%=*}"
             state="${setting#*=}"
-            if [[ "${DRY_RUN}" == "1" ]]; then
+            if [[ ${DRY_RUN} == "1" ]]; then
                 printf 'ethtool -K %s %s %s\n' "${interface_name}" "${feature}" "${state}"
             else
                 ethtool -K "${interface_name}" "${feature}" "${state}"

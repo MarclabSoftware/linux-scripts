@@ -8,7 +8,7 @@
 
 set -Eeuo pipefail
 
-if [[ "${1:-}" == --help || "${1:-}" == -h ]]; then
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
 Usage: power_state.sh [--check-config]
 Configuration: power_state.env or POWER_STATE_ENV_FILE.
@@ -32,8 +32,8 @@ load_environment() {
     local env_file="${POWER_STATE_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -52,8 +52,8 @@ readonly STATE_FILE="${POWER_STATE_SOURCE_FILE:-}"
 readonly OPTIONS_FILE="${POWER_STATE_MQTT_OPTIONS_FILE:-}"
 
 for configured_path in "${STATE_FILE}" "${OPTIONS_FILE}"; do
-    [[ "${configured_path}" == /* ]] || die "configured file paths must be absolute"
-    [[ -r "${configured_path}" ]] || die "configured file is not readable: ${configured_path}"
+    [[ ${configured_path} == /* ]] || die "configured file paths must be absolute"
+    [[ -r ${configured_path} ]] || die "configured file is not readable: ${configured_path}"
 done
 
 case "${1:-}" in
@@ -70,7 +70,7 @@ command -v mosquitto_pub >/dev/null 2>&1 ||
 
 IFS= read -r power_state <"${STATE_FILE}" ||
     die "cannot read power state: ${STATE_FILE}"
-[[ "${power_state}" == "0" || "${power_state}" == "1" ]] ||
+[[ ${power_state} == "0" || ${power_state} == "1" ]] ||
     die "power state must be 0 or 1"
 
 printf '%s\n' "${power_state}" |

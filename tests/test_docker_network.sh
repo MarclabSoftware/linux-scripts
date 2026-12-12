@@ -67,16 +67,16 @@ for DOCKER_TEST_MODE in existing driver ipv6 subnet gateway gateway6 daemon-erro
     export DOCKER_TEST_MODE
     : >"${DOCKER_CALL_LOG}"
     if "${REPO_ROOT}/src/scripts/docker_network.sh" >/dev/null 2>&1; then
-        [[ "${DOCKER_TEST_MODE}" == existing ]]
+        [[ ${DOCKER_TEST_MODE} == existing ]]
     else
-        [[ "${DOCKER_TEST_MODE}" != existing ]]
+        [[ ${DOCKER_TEST_MODE} != existing ]]
     fi
     if grep -Fq 'network create' "${DOCKER_CALL_LOG}"; then
         printf 'existing or unreadable network triggered creation\n' >&2
         exit 1
     fi
     count="$(grep -cF 'network inspect ' "${DOCKER_CALL_LOG}")"
-    [[ "${count}" == 1 ]]
+    [[ ${count} == 1 ]]
 done
 
 # Unspecified IPAM and IPv6 settings do not constrain an existing bridge.

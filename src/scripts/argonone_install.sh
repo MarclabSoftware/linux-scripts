@@ -44,7 +44,7 @@ while (($# > 0)); do
 done
 
 ((EUID != 0)) || die "run this script as an unprivileged user"
-[[ "${AUR_CACHE_DIR}" == /* ]] || die "cache directory must be an absolute path"
+[[ ${AUR_CACHE_DIR} == /* ]] || die "cache directory must be an absolute path"
 
 for command_name in git makepkg; do
     require_command "${command_name}"
@@ -54,7 +54,7 @@ package_dir="${AUR_CACHE_DIR}/argonone-c-git"
 mkdir -p -- "${AUR_CACHE_DIR}"
 if [[ -d "${package_dir}/.git" ]]; then
     git -C "${package_dir}" pull --ff-only
-elif [[ -e "${package_dir}" ]]; then
+elif [[ -e ${package_dir} ]]; then
     die "package path exists but is not a Git checkout: ${package_dir}"
 else
     git clone -- "${AUR_URL}" "${package_dir}"

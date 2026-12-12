@@ -14,19 +14,19 @@ validateNtpServerList() {
     local value server
     local -a servers=()
 
-    [[ -v "${variable_name}" ]] || {
+    [[ -v ${variable_name} ]] || {
         printf 'Missing %s configuration\n' "${variable_name}" >&2
         return 1
     }
     value="${!variable_name}"
-    [[ "${value}" != *[$'\r\n']* ]] || {
+    [[ ${value} != *[$'\r\n']* ]] || {
         printf '%s must be a single line\n' "${variable_name}" >&2
         return 1
     }
 
     read -r -a servers <<<"${value}"
     if ((${#servers[@]} == 0)); then
-        [[ "${allow_empty}" == true ]] || {
+        [[ ${allow_empty} == true ]] || {
             printf '%s must contain at least one server\n' \
                 "${variable_name}" >&2
             return 1
@@ -35,8 +35,8 @@ validateNtpServerList() {
     fi
 
     for server in "${servers[@]}"; do
-        [[ "${server}" =~ ^[[:alnum:].:%_-]+$ &&
-            "${server}" =~ [[:alnum:]] ]] || {
+        [[ ${server} =~ ^[[:alnum:].:%_-]+$ &&
+            ${server} =~ [[:alnum:]] ]] || {
             printf 'Invalid server in %s: %s\n' \
                 "${variable_name}" "${server}" >&2
             return 1
@@ -57,7 +57,7 @@ validateNtpConfiguration() {
     esac
 
     validateNtpServerList CONFIG_NTP_SERVERS false || return
-    if [[ "${CONFIG_NTP_BACKEND}" == timesyncd ]]; then
+    if [[ ${CONFIG_NTP_BACKEND} == timesyncd ]]; then
         validateNtpServerList CONFIG_NTP_FALLBACK_SERVERS true
         return
     fi
@@ -71,7 +71,7 @@ validateNtpConfiguration() {
     esac
 
     minimum_sources="${CONFIG_NTP_CHRONY_MIN_SOURCES:-}"
-    [[ "${minimum_sources}" =~ ^[1-9][0-9]*$ ]] || {
+    [[ ${minimum_sources} =~ ^[1-9][0-9]*$ ]] || {
         printf 'CONFIG_NTP_CHRONY_MIN_SOURCES must be a positive integer\n' >&2
         return 1
     }
@@ -83,11 +83,11 @@ validateNtpConfiguration() {
         return 1
     }
 
-    [[ "${CONFIG_NTP_CHRONY_MAX_UPDATE_SKEW:-}" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
+    [[ ${CONFIG_NTP_CHRONY_MAX_UPDATE_SKEW:-} =~ ^[0-9]+([.][0-9]+)?$ ]] || {
         printf 'CONFIG_NTP_CHRONY_MAX_UPDATE_SKEW must be a non-negative number\n' >&2
         return 1
     }
-    [[ "${CONFIG_NTP_CHRONY_LOG_CHANGE:-}" =~ ^[0-9]+([.][0-9]+)?$ ]] || {
+    [[ ${CONFIG_NTP_CHRONY_LOG_CHANGE:-} =~ ^[0-9]+([.][0-9]+)?$ ]] || {
         printf 'CONFIG_NTP_CHRONY_LOG_CHANGE must be a non-negative number\n' >&2
         return 1
     }
@@ -128,7 +128,7 @@ renderChronyConfig() {
             ;;
     esac
 
-    [[ "${CONFIG_NTP_CHRONY_NTS}" == true ]] && nts_option=" nts"
+    [[ ${CONFIG_NTP_CHRONY_NTS} == true ]] && nts_option=" nts"
     read -r -a servers <<<"${CONFIG_NTP_SERVERS}"
 
     printf '%s\n' \
@@ -138,7 +138,7 @@ renderChronyConfig() {
     for server in "${servers[@]}"; do
         printf 'server %s iburst%s\n' "${server}" "${nts_option}"
     done
-    if [[ "${CONFIG_NTP_CHRONY_NTS}" == true ]]; then
+    if [[ ${CONFIG_NTP_CHRONY_NTS} == true ]]; then
         printf '\nauthselectmode require\n'
     fi
     cat <<EOF
@@ -173,7 +173,7 @@ activateNtpUnit() {
     local config_changed="$3"
 
     systemctl enable "${selected_unit}" || return
-    if [[ "${config_changed}" == true ]]; then
+    if [[ ${config_changed} == true ]]; then
         systemctl restart "${selected_unit}" || return
     else
         systemctl start "${selected_unit}" || return
@@ -253,7 +253,7 @@ customNtp() {
 
     validateNtpConfiguration || return
     checkCommand systemctl || return
-    [[ -z "${root_prefix}" || "${root_prefix}" == /* ]] || {
+    [[ -z ${root_prefix} || ${root_prefix} == /* ]] || {
         printf 'customNtp: test root must be absolute\n' >&2
         return 2
     }

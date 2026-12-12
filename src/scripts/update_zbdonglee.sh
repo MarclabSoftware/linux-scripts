@@ -41,8 +41,8 @@ load_environment() {
     local env_file="${ZBDONGLE_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] ||
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] ||
         die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) ||
@@ -110,8 +110,8 @@ need() { command -v "$1" >/dev/null 2>&1 || die "required command not found: $1"
 
 cleanup() {
     local rc=$?
-    if [[ "${Z2M_STOPPED}" == "1" ]]; then
-        if [[ "${rc}" == "0" || "${FLASH_TOUCHED}" == "0" || "${RESTART_Z2M_ON_FLASH_FAILURE}" == "1" ]]; then
+    if [[ ${Z2M_STOPPED} == "1" ]]; then
+        if [[ ${rc} == "0" || ${FLASH_TOUCHED} == "0" || ${RESTART_Z2M_ON_FLASH_FAILURE} == "1" ]]; then
             log "Restarting Zigbee2MQTT..."
             if ! docker start "${Z2M_IDS[@]}" >/dev/null; then
                 warn "Could not restart Zigbee2MQTT."
@@ -122,7 +122,7 @@ cleanup() {
             warn "Restart it manually with: docker start ${Z2M_IDS[*]}"
         fi
     fi
-    [[ "${rc}" == "0" || -z "${RUN_DIR}" ]] || warn "Logs and temporary files remain in: ${RUN_DIR}"
+    [[ ${rc} == "0" || -z ${RUN_DIR} ]] || warn "Logs and temporary files remain in: ${RUN_DIR}"
     exit "${rc}"
 }
 
@@ -132,13 +132,13 @@ download() {
     rm -f "${tmp}"
     curl -fL --retry 3 --retry-delay 2 --connect-timeout 20 -o "${tmp}" "${url}"
     size="$(wc -c <"${tmp}" | tr -d '[:space:]')"
-    [[ "${size}" -ge "${min_bytes}" ]] || die "download is unexpectedly small (${size} bytes): ${url}"
-    if [[ -n "${sha}" ]]; then
+    [[ ${size} -ge ${min_bytes} ]] || die "download is unexpectedly small (${size} bytes): ${url}"
+    if [[ -n ${sha} ]]; then
         if command -v sha256sum >/dev/null 2>&1; then
             printf '%s  %s\n' "${sha}" "${tmp}" | sha256sum -c - >/dev/null
         else
             actual="$(shasum -a 256 "${tmp}" | awk '{print $1}')"
-            [[ "${actual}" == "${sha}" ]] || die "SHA256 mismatch for ${url}"
+            [[ ${actual} == "${sha}" ]] || die "SHA256 mismatch for ${url}"
         fi
     fi
     mv -f "${tmp}" "${dest}"
@@ -149,52 +149,52 @@ find_device() {
     local -a paths=()
     CANDIDATES=()
 
-    if [[ -n "${DEVICE}" ]]; then
-        [[ -e "${DEVICE}" ]] || die "DEVICE does not exist: ${DEVICE}"
+    if [[ -n ${DEVICE} ]]; then
+        [[ -e ${DEVICE} ]] || die "DEVICE does not exist: ${DEVICE}"
         lower="${DEVICE,,}"
-        if [[ "${TARGET}" == "auto" && "${lower}" == *"mg24"* ]]; then TARGET="mg24"; fi
-        if [[ "${TARGET}" == "auto" && "${lower}" == *"zbdongle"* ]]; then TARGET="zbdonglee"; fi
-        if [[ "${TARGET}" == "auto" && "${lower}" == *"zigbee_3.0_usb_dongle_plus_v2"* ]]; then TARGET="zbdonglee"; fi
-        [[ "${TARGET}" != "auto" ]] ||
+        if [[ ${TARGET} == "auto" && ${lower} == *"mg24"* ]]; then TARGET="mg24"; fi
+        if [[ ${TARGET} == "auto" && ${lower} == *"zbdongle"* ]]; then TARGET="zbdonglee"; fi
+        if [[ ${TARGET} == "auto" && ${lower} == *"zigbee_3.0_usb_dongle_plus_v2"* ]]; then TARGET="zbdonglee"; fi
+        [[ ${TARGET} != "auto" ]] ||
             die "TARGET=zbdonglee or TARGET=mg24 is required with a manual DEVICE"
         return 0
     fi
 
     glob_options="$(shopt -p nullglob nocaseglob || true)"
     shopt -s nullglob nocaseglob
-    if [[ "${TARGET}" == "auto" || "${TARGET}" == "zbdonglee" ]]; then
+    if [[ ${TARGET} == "auto" || ${TARGET} == "zbdonglee" ]]; then
         paths+=(/dev/serial/by-id/usb-*Sonoff*Zigbee*3.0*USB*Dongle*Plus*V2*)
     fi
-    if [[ "${TARGET}" == "auto" || "${TARGET}" == "mg24" ]]; then
+    if [[ ${TARGET} == "auto" || ${TARGET} == "mg24" ]]; then
         paths+=(/dev/serial/by-id/usb-*SONOFF*Dongle*Plus*MG24*)
     fi
     # Only shell-generated shopt commands are evaluated; no external text.
     eval "${glob_options}"
     CANDIDATES=("${paths[@]}")
 
-    [[ "${#CANDIDATES[@]}" -gt 0 ]] ||
+    [[ ${#CANDIDATES[@]} -gt 0 ]] ||
         die "no supported coordinator found; set DEVICE=/dev/... and TARGET=zbdonglee|mg24"
-    [[ "${#CANDIDATES[@]}" == "1" ]] ||
+    [[ ${#CANDIDATES[@]} == "1" ]] ||
         die "multiple coordinator candidates found: ${CANDIDATES[*]}"
     DEVICE="${CANDIDATES[0]}"
 
     lower="${DEVICE,,}"
-    [[ "${TARGET}" != "auto" || "${lower}" != *"mg24"* ]] || TARGET="mg24"
-    [[ "${TARGET}" != "auto" || "${lower}" != *"zbdongle"* ]] || TARGET="zbdonglee"
-    [[ "${TARGET}" != "auto" || "${lower}" != *"zigbee_3.0_usb_dongle_plus_v2"* ]] || TARGET="zbdonglee"
-    [[ "${TARGET}" != "auto" ]] ||
+    [[ ${TARGET} != "auto" || ${lower} != *"mg24"* ]] || TARGET="mg24"
+    [[ ${TARGET} != "auto" || ${lower} != *"zbdongle"* ]] || TARGET="zbdonglee"
+    [[ ${TARGET} != "auto" || ${lower} != *"zigbee_3.0_usb_dongle_plus_v2"* ]] || TARGET="zbdonglee"
+    [[ ${TARGET} != "auto" ]] ||
         die "cannot infer the coordinator type; set TARGET=zbdonglee or TARGET=mg24"
 }
 
 recovery_assets() {
     local api mode json out app_asset nvm3_asset
-    [[ "${RESET_MODE}" == "none" ]] && return 0
+    [[ ${RESET_MODE} == "none" ]] && return 0
     need python3
 
-    if [[ "${RECOVERY_RELEASE}" == "latest" && "${RECOVERY_INCLUDE_PRERELEASES}" == "1" ]]; then
+    if [[ ${RECOVERY_RELEASE} == "latest" && ${RECOVERY_INCLUDE_PRERELEASES} == "1" ]]; then
         api="https://api.github.com/repos/${RECOVERY_REPO}/releases?per_page=20"
         mode="list"
-    elif [[ "${RECOVERY_RELEASE}" == "latest" ]]; then
+    elif [[ ${RECOVERY_RELEASE} == "latest" ]]; then
         api="https://api.github.com/repos/${RECOVERY_REPO}/releases/latest"
         mode="single"
     else
@@ -202,7 +202,7 @@ recovery_assets() {
         mode="single"
     fi
 
-    if [[ "${TARGET}" == "zbdonglee" ]]; then
+    if [[ ${TARGET} == "zbdonglee" ]]; then
         app_asset="EFR32MG21A020F768IM32_app_clear_0_786432_8192_16384.gbl"
         nvm3_asset="EFR32MG21A020F768IM32_nvm3_clear_0_786432_8192_16384_32768.gbl"
     else
@@ -266,8 +266,8 @@ flash() {
     fi
     ((pipeline_status[1] == 0)) || die "cannot save flash output: ${log_file}"
     rc=${pipeline_status[0]}
-    [[ "${rc}" == "0" ]] && return 0
-    if [[ "${allow_clear_error}" == "1" ]] && grep -Eq 'NoFirmwareError|No firmware exists|No application can be launched' "${log_file}"; then
+    [[ ${rc} == "0" ]] && return 0
+    if [[ ${allow_clear_error} == "1" ]] && grep -Eq 'NoFirmwareError|No firmware exists|No application can be launched' "${log_file}"; then
         warn "Application clear completed without bootable firmware; continuing with the final firmware."
         return 0
     fi
@@ -284,7 +284,7 @@ probe() {
 validate_boolean() {
     local name="$1"
     local value="$2"
-    [[ "${value}" == "0" || "${value}" == "1" ]] ||
+    [[ ${value} == "0" || ${value} == "1" ]] ||
         die "${name} must be 0 or 1"
 }
 
@@ -298,31 +298,31 @@ validate_config() {
         *) die "RESET_MODE must be none, nvm3, app or full" ;;
     esac
 
-    [[ "${RESET_MODE}" == "none" || "${RESET_CONFIRM}" == "YES" ]] ||
+    [[ ${RESET_MODE} == "none" || ${RESET_CONFIRM} == "YES" ]] ||
         die "RESET_MODE=${RESET_MODE} erases coordinator state; set RESET_CONFIRM=YES"
     validate_boolean YES "${YES}"
     validate_boolean STOP_Z2M "${STOP_Z2M}"
     validate_boolean RESTART_Z2M_ON_FLASH_FAILURE "${RESTART_Z2M_ON_FLASH_FAILURE}"
     validate_boolean RECOVERY_INCLUDE_PRERELEASES "${RECOVERY_INCLUDE_PRERELEASES}"
-    [[ "${MIN_FIRMWARE_BYTES}" =~ ^[1-9][0-9]*$ ]] ||
+    [[ ${MIN_FIRMWARE_BYTES} =~ ^[1-9][0-9]*$ ]] ||
         die "MIN_FIRMWARE_BYTES must be a positive integer"
-    [[ "${MIN_CLEAR_BYTES}" =~ ^[1-9][0-9]*$ ]] ||
+    [[ ${MIN_CLEAR_BYTES} =~ ^[1-9][0-9]*$ ]] ||
         die "MIN_CLEAR_BYTES must be a positive integer"
-    [[ "${WORKDIR}" == /* ]] || die "WORKDIR must be an absolute path"
-    [[ -z "${DEVICE}" || "${DEVICE}" == /dev/* ]] ||
+    [[ ${WORKDIR} == /* ]] || die "WORKDIR must be an absolute path"
+    [[ -z ${DEVICE} || ${DEVICE} == /dev/* ]] ||
         die "DEVICE must be a path below /dev"
-    [[ "${URL_ZBDONGLEE}" =~ ^https:// ]] ||
+    [[ ${URL_ZBDONGLEE} =~ ^https:// ]] ||
         die "URL_ZBDONGLEE must use HTTPS"
-    [[ "${URL_MG24}" =~ ^https:// ]] ||
+    [[ ${URL_MG24} =~ ^https:// ]] ||
         die "URL_MG24 must use HTTPS"
-    [[ "${RECOVERY_REPO}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+    [[ ${RECOVERY_REPO} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
         die "RECOVERY_REPO must use owner/repository syntax"
-    [[ "${STOP_Z2M}" == "0" || -n "${COMPOSE_PROJECT}" ]] ||
+    [[ ${STOP_Z2M} == "0" || -n ${COMPOSE_PROJECT} ]] ||
         die "COMPOSE_PROJECT must not be empty when STOP_Z2M=1"
 }
 
 # Loading helpers for isolated tests must not flash hardware or install traps.
-if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return 0
 fi
 trap cleanup EXIT
@@ -364,16 +364,16 @@ case "${TARGET}" in
 esac
 
 fw_lower="$(printf '%s' "${FW_URL}" | tr '[:upper:]' '[:lower:]')"
-[[ "${fw_lower}" == *.gbl ]] || die "firmware URL does not name a .gbl file: ${FW_URL}"
-[[ "${fw_lower}" == *"${TOKEN}"* ]] ||
+[[ ${fw_lower} == *.gbl ]] || die "firmware URL does not name a .gbl file: ${FW_URL}"
+[[ ${fw_lower} == *"${TOKEN}"* ]] ||
     die "firmware URL does not match target ${TARGET}: ${FW_URL}"
-[[ "${fw_lower}" == *"${BAUD}"* ]] ||
+[[ ${fw_lower} == *"${BAUD}"* ]] ||
     die "firmware URL does not contain expected baud rate ${BAUD}: ${FW_URL}"
 
 SUDO=()
-if [[ ! -r "${DEVICE}" || ! -w "${DEVICE}" ]]; then SUDO=(sudo); fi
+if [[ ! -r ${DEVICE} || ! -w ${DEVICE} ]]; then SUDO=(sudo); fi
 
-if [[ -n "${FLASHER_BIN:-}" ]]; then
+if [[ -n ${FLASHER_BIN:-} ]]; then
     FLASHER=("${FLASHER_BIN}")
 elif FLASHER_CMD="$(command -v universal-silabs-flasher 2>/dev/null)"; then
     FLASHER=("${FLASHER_CMD}")
@@ -381,7 +381,7 @@ elif FLASHER_CMD="$(command -v uvx 2>/dev/null)"; then
     FLASHER=("${FLASHER_CMD}" universal-silabs-flasher)
 elif FLASHER_CMD="$(command -v uv 2>/dev/null)"; then
     FLASHER=("${FLASHER_CMD}" tool run universal-silabs-flasher)
-elif [[ -x /usr/local/bin/uv ]] || { [[ "${#SUDO[@]}" -gt 0 ]] && sudo -n test -x /usr/local/bin/uv 2>/dev/null; }; then
+elif [[ -x /usr/local/bin/uv ]] || { [[ ${#SUDO[@]} -gt 0 ]] && sudo -n test -x /usr/local/bin/uv 2>/dev/null; }; then
     FLASHER=(/usr/local/bin/uv tool run universal-silabs-flasher)
 else
     die "install universal-silabs-flasher, uvx or uv"
@@ -396,21 +396,21 @@ APP_FILE="${RUN_DIR}/${APP_ASSET:-app-clear.gbl}"
 NVM3_FILE="${RUN_DIR}/${NVM3_ASSET:-nvm3-clear.gbl}"
 
 printf '\nTarget: %s\nDevice: %s\nFirmware: %s\nReset: %s\nLog: %s\n' "${TARGET}" "${DEVICE}" "${FW_URL##*/}" "${RESET_MODE}" "${RUN_DIR}"
-[[ "${RESET_MODE}" == "none" ]] || printf 'Recovery: %s\n' "${RECOVERY_TAG}"
-if [[ "${YES}" != "1" ]]; then
+[[ ${RESET_MODE} == "none" ]] || printf 'Recovery: %s\n' "${RECOVERY_TAG}"
+if [[ ${YES} != "1" ]]; then
     read -r -p "Type FLASH to continue: " answer || die "could not read confirmation"
-    [[ "${answer}" == "FLASH" ]] || die "operation cancelled"
+    [[ ${answer} == "FLASH" ]] || die "operation cancelled"
 fi
 
 download "${FW_URL}" "${FW_FILE}" "${MIN_FIRMWARE_BYTES}"
-[[ "${RESET_MODE}" != "app" && "${RESET_MODE}" != "full" ]] || download "${APP_URL}" "${APP_FILE}" "${MIN_CLEAR_BYTES}" "${APP_SHA}"
-[[ "${RESET_MODE}" != "nvm3" && "${RESET_MODE}" != "full" ]] || download "${NVM3_URL}" "${NVM3_FILE}" "${MIN_CLEAR_BYTES}" "${NVM3_SHA}"
+[[ ${RESET_MODE} != "app" && ${RESET_MODE} != "full" ]] || download "${APP_URL}" "${APP_FILE}" "${MIN_CLEAR_BYTES}" "${APP_SHA}"
+[[ ${RESET_MODE} != "nvm3" && ${RESET_MODE} != "full" ]] || download "${NVM3_URL}" "${NVM3_FILE}" "${MIN_CLEAR_BYTES}" "${NVM3_SHA}"
 
-if [[ "${STOP_Z2M}" == "1" ]]; then
+if [[ ${STOP_Z2M} == "1" ]]; then
     need docker
     docker_ps_output="$(docker ps -q --filter "label=com.docker.compose.project=${COMPOSE_PROJECT}")"
-    while IFS= read -r id; do [[ -n "${id}" ]] && Z2M_IDS+=("${id}"); done <<<"${docker_ps_output}"
-    if [[ "${#Z2M_IDS[@]}" -gt 0 ]]; then
+    while IFS= read -r id; do [[ -n ${id} ]] && Z2M_IDS+=("${id}"); done <<<"${docker_ps_output}"
+    if [[ ${#Z2M_IDS[@]} -gt 0 ]]; then
         log "Stopping Zigbee2MQTT..."
         docker stop "${Z2M_IDS[@]}" >/dev/null
         Z2M_STOPPED=1

@@ -75,7 +75,7 @@ for unit in "${units[@]}"; do
         executable="${executable#-}"
         executable="${executable%% *}"
         executable="${executable//%i/test}"
-        [[ "${executable}" == /* ]] || continue
+        [[ ${executable} == /* ]] || continue
         executables+=("${executable}")
     done < <(grep '^Exec' "${unit}" || true)
 done

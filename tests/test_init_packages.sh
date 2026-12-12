@@ -18,31 +18,31 @@ readonly REPO_ROOT
 
 declare -a packages=()
 parse_package_list "git, htop,pacman-contrib" packages
-[[ "${packages[*]}" == "git htop pacman-contrib" ]]
+[[ ${packages[*]} == "git htop pacman-contrib" ]]
 
 CONFIG_INIT_MEMORY_CONFIGURE=true
 CONFIG_MEMORY_ZRAM_ENABLED=true
 zram_package="$(zram_package_name pacman)"
-[[ "${zram_package}" == "zram-generator" ]]
+[[ ${zram_package} == "zram-generator" ]]
 zram_package="$(zram_package_name apt)"
-[[ "${zram_package}" == "systemd-zram-generator" ]]
+[[ ${zram_package} == "systemd-zram-generator" ]]
 
 CONFIG_MEMORY_ZRAM_ENABLED=false
 zram_package="$(zram_package_name pacman)"
-[[ -z "${zram_package}" ]]
+[[ -z ${zram_package} ]]
 
 CONFIG_INIT_NTP_CUSTOMIZATION=true
 CONFIG_NTP_BACKEND="chrony"
 ntp_package="$(ntp_package_name pacman)"
-[[ "${ntp_package}" == "chrony" ]]
+[[ ${ntp_package} == "chrony" ]]
 ntp_package="$(ntp_package_name apt)"
-[[ "${ntp_package}" == "chrony" ]]
+[[ ${ntp_package} == "chrony" ]]
 
 CONFIG_NTP_BACKEND="timesyncd"
 ntp_package="$(ntp_package_name pacman)"
-[[ -z "${ntp_package}" ]]
+[[ -z ${ntp_package} ]]
 ntp_package="$(ntp_package_name apt)"
-[[ "${ntp_package}" == "systemd-timesyncd" ]]
+[[ ${ntp_package} == "systemd-timesyncd" ]]
 
 CONFIG_INIT_NTP_CUSTOMIZATION=false
 
@@ -69,7 +69,7 @@ pacman() {
     }
 }
 pacdiff() {
-    [[ "$1" == --output ]]
+    [[ $1 == --output ]]
 }
 CONFIG_PACKAGE_MANAGER="pacman"
 CONFIG_PACMAN_PACKAGES="git"
@@ -106,20 +106,20 @@ curl() {
                 shift
                 ;;
             *)
-                [[ "$1" == https://download.docker.com/linux/debian/gpg ]] ||
+                [[ $1 == https://download.docker.com/linux/debian/gpg ]] ||
                     return 2
                 shift
                 ;;
         esac
     done
-    [[ -n "${output_file}" ]] || return 2
+    [[ -n ${output_file} ]] || return 2
     printf '%s\n' \
         '-----BEGIN PGP PUBLIC KEY BLOCK-----' \
         'test-key' \
         '-----END PGP PUBLIC KEY BLOCK-----' >"${output_file}"
 }
 dpkg() {
-    [[ "$1" == --print-architecture ]] || return 2
+    [[ $1 == --print-architecture ]] || return 2
     printf 'arm64\n'
 }
 configure_docker_apt_repository "${docker_os_release}" "${docker_key}" \
@@ -131,9 +131,9 @@ grep -Fx 'Architectures: arm64' "${docker_source}" >/dev/null
 grep -Fx "Signed-By: ${docker_key}" "${docker_source}" >/dev/null
 docker_key_mode="$(stat -c '%a' "${docker_key}")"
 docker_source_mode="$(stat -c '%a' "${docker_source}")"
-[[ "${docker_key_mode}" == 644 ]]
-[[ "${docker_source_mode}" == 644 ]]
-[[ ! -e "${docker_legacy_source}" ]]
+[[ ${docker_key_mode} == 644 ]]
+[[ ${docker_source_mode} == 644 ]]
+[[ ! -e ${docker_legacy_source} ]]
 
 printf 'deb https://packages.example.invalid stable main\n' \
     >"${docker_legacy_source}"
@@ -145,7 +145,7 @@ if ((legacy_status == 0)); then
     printf 'customized legacy Docker source was removed\n' >&2
     exit 1
 fi
-[[ -f "${docker_legacy_source}" ]]
+[[ -f ${docker_legacy_source} ]]
 
 pacman_conf="${test_dir}/pacman.conf"
 printf '[options]\n#Color\n' >"${pacman_conf}"
@@ -158,8 +158,8 @@ grep -qxF '#Color' "${pacman_conf}.bak"
 setPacmanColors "${pacman_conf}" >/dev/null
 color_count="$(grep -cFx 'Color' "${pacman_conf}")"
 candy_count="$(grep -cFx 'ILoveCandy' "${pacman_conf}")"
-[[ "${color_count}" == 1 ]]
-[[ "${candy_count}" == 1 ]]
+[[ ${color_count} == 1 ]]
+[[ ${candy_count} == 1 ]]
 grep -qxF '#Color' "${pacman_conf}.bak"
 
 missing_color_conf="${test_dir}/missing-color.conf"

@@ -12,7 +12,7 @@ TEST_TMP="$(mktemp -d)"
 readonly TEST_TMP
 holder=""
 cleanup_test() {
-    if [[ -n "${holder}" ]]; then
+    if [[ -n ${holder} ]]; then
         kill -TERM "${holder}" 2>/dev/null || true
         wait "${holder}" 2>/dev/null || true
     fi

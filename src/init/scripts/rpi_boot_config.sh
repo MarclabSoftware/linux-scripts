@@ -19,7 +19,7 @@ validateRpiBootConfiguration() {
         printf 'CONFIG_RPI_BOOT_SETTINGS must be an indexed Bash array\n' >&2
         return 1
     }
-    [[ "${declaration}" == "declare -a "* ]] || {
+    [[ ${declaration} == "declare -a "* ]] || {
         printf 'CONFIG_RPI_BOOT_SETTINGS must be an indexed Bash array\n' >&2
         return 1
     }
@@ -29,7 +29,7 @@ validateRpiBootConfiguration() {
     }
 
     for line in "${CONFIG_RPI_BOOT_SETTINGS[@]}"; do
-        [[ "${line}" != *$'\n'* && "${line}" != *$'\r'* ]] || {
+        [[ ${line} != *$'\n'* && ${line} != *$'\r'* ]] || {
             printf 'Raspberry Pi boot settings must contain one line per array item\n' >&2
             return 1
         }
@@ -37,7 +37,7 @@ validateRpiBootConfiguration() {
             printf 'Raspberry Pi boot setting exceeds the 98-character limit\n' >&2
             return 1
         }
-        [[ ! "${line}" =~ ^[[:space:]]*include[[:space:]]+linux-scripts[.]txt([[:space:]]|$) ]] || {
+        [[ ! ${line} =~ ^[[:space:]]*include[[:space:]]+linux-scripts[.]txt([[:space:]]|$) ]] || {
             printf 'Raspberry Pi boot settings cannot include their own fragment\n' >&2
             return 1
         }
@@ -56,15 +56,15 @@ configureRpiBoot() {
         return 1
     }
 
-    if [[ -z "${boot_config}" ]]; then
+    if [[ -z ${boot_config} ]]; then
         if [[ -f /boot/firmware/config.txt ]]; then
             boot_config="/boot/firmware/config.txt"
         else
             boot_config="/boot/config.txt"
         fi
     fi
-    [[ "${boot_config}" == /* && -f "${boot_config}" &&
-        -r "${boot_config}" && -w "${boot_config}" ]] || {
+    [[ ${boot_config} == /* && -f ${boot_config} &&
+        -r ${boot_config} && -w ${boot_config} ]] || {
         printf 'Raspberry Pi boot configuration is not writable: %s\n' \
             "${boot_config}" >&2
         return 1

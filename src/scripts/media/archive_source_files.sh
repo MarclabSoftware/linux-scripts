@@ -47,17 +47,17 @@ archive_file() {
         media_log WARN "Skipping source without one unambiguous MP4: ${source_file}"
         return 0
     fi
-    [[ -f "${mp4_file}" && ! -L "${mp4_file}" ]] ||
+    [[ -f ${mp4_file} && ! -L ${mp4_file} ]] ||
         media_die "matching MP4 is not a regular file: ${mp4_file}"
 
     relative_path="${source_file#"${scan_root}"/}"
     destination="${archive_root}/${relative_path}"
-    if [[ -e "${destination}" || -L "${destination}" ]]; then
+    if [[ -e ${destination} || -L ${destination} ]]; then
         media_log WARN "Archive destination already exists; source left untouched: ${destination}"
         return 0
     fi
 
-    if [[ "${DRY_RUN}" == "1" ]]; then
+    if [[ ${DRY_RUN} == "1" ]]; then
         media_log INFO "Would archive: ${relative_path}"
         return 0
     fi
@@ -116,20 +116,20 @@ for command_name in find realpath; do
     media_require_command "${command_name}"
 done
 
-if [[ "${DRY_RUN}" != 1 ]]; then
+if [[ ${DRY_RUN} != 1 ]]; then
     for command_name in ffmpeg ffprobe python3 stat cmp cp chown chmod touch mktemp; do
         media_require_command "${command_name}"
     done
 fi
 
 scan_dir="$(realpath -e -- "$1")"
-[[ -d "${scan_dir}" ]] || media_die "scan path is not a directory: $1"
+[[ -d ${scan_dir} ]] || media_die "scan path is not a directory: $1"
 archive_dir="$(realpath -m -- "$2")"
-[[ ! -e "${archive_dir}" || -d "${archive_dir}" ]] || media_die "archive path is not a directory: $2"
-[[ "${archive_dir}" != "${scan_dir}" && "${archive_dir}" != "${scan_dir%/}/"* ]] ||
+[[ ! -e ${archive_dir} || -d ${archive_dir} ]] || media_die "archive path is not a directory: $2"
+[[ ${archive_dir} != "${scan_dir}" && ${archive_dir} != "${scan_dir%/}/"* ]] ||
     media_die "archive directory must be outside the scan directory"
 
-[[ "${DRY_RUN}" != 1 ]] || MEDIA_LOG_FILE=""
+[[ ${DRY_RUN} != 1 ]] || MEDIA_LOG_FILE=""
 media_log INFO "Scanning ${scan_dir}"
 # Stream filenames through a pipe and wait for find explicitly: dry-run writes
 # neither an archive directory, a temporary listing, nor a configured log file.

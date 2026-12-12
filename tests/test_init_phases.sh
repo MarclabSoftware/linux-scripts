@@ -118,7 +118,7 @@ run_init --preflight |
     grep -Fx 'init preflight passed for nobody using pacman' >/dev/null
 "${root_command[@]}" test ! -e "${state_file}"
 "${root_command[@]}" test ! -e "${lock_file}"
-[[ ! -s "${call_log}" ]]
+[[ ! -s ${call_log} ]]
 
 # Identity creation belongs to the OS installer; preflight must reject a
 # configured account that is not already present on the target host.
@@ -140,7 +140,7 @@ if ((missing_user_status == 0)); then
     printf 'init preflight accepted a missing CONFIG_USER account\n' >&2
     exit 1
 fi
-[[ ! -s "${call_log}" ]]
+[[ ! -s ${call_log} ]]
 
 printf '%s\n' "${boot_one}" >"${boot_id_file}"
 
@@ -183,13 +183,13 @@ if ((run_status == 0)); then
     printf 'init accepted phase 2 without a reboot\n' >&2
     exit 1
 fi
-[[ ! -s "${call_log}" ]]
+[[ ! -s ${call_log} ]]
 
 # A different boot ID unlocks phase two and successful completion clears state.
 printf '%s\n' "${boot_two}" >"${boot_id_file}"
 run_init >/dev/null
 "${root_command[@]}" test ! -e "${state_file}"
-[[ ! -s "${call_log}" ]]
+[[ ! -s ${call_log} ]]
 
 # Unresolved Pacman configuration files must stop before state is recorded.
 set +e

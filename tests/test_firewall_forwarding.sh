@@ -19,7 +19,7 @@ for name in nft ip unshare nsenter mount python3 jq timeout; do
         exit 77
     }
 done
-if [[ "${1:-}" != --isolated ]]; then
+if [[ ${1:-} != --isolated ]]; then
     if ! unshare -Urn true 2>/dev/null; then
         printf 'Firewall forwarding kernel tests require user/network namespaces\n'
         exit 77
@@ -30,7 +30,7 @@ if [[ "${1:-}" != --isolated ]]; then
     exit
 fi
 test_netns="$(readlink /proc/self/ns/net)"
-[[ -n "${IP_BLOCKER_TEST_PARENT_NETNS:-}" && "${test_netns}" != "${IP_BLOCKER_TEST_PARENT_NETNS}" ]] || exit 1
+[[ -n ${IP_BLOCKER_TEST_PARENT_NETNS:-} && ${test_netns} != "${IP_BLOCKER_TEST_PARENT_NETNS}" ]] || exit 1
 mount -t sysfs sysfs /sys
 ip link set lo up
 sysctl -qw net.ipv4.ip_forward=1 net.ipv6.conf.all.forwarding=1
@@ -49,7 +49,7 @@ new_namespace() {
     pids+=("${new_pid}")
     for _ in {1..100}; do
         child_netns="$(readlink "/proc/${new_pid}/ns/net")"
-        [[ "${child_netns}" != "${test_netns}" ]] && return
+        [[ ${child_netns} != "${test_netns}" ]] && return
         sleep 0.01
     done
     return 1
@@ -143,7 +143,7 @@ sed 's/define uplink = "eth0"/define uplink = "wan0"/' "${REPO_ROOT}/src/scripts
 nft -f "${TEST_TMP}/vpn-nat.nft"
 nft -f "${TEST_TMP}/vpn-nat.nft"
 rule_count="$(nft -j list chain inet wg0_nat postrouting | jq '[.nftables[] | select(.rule)] | length')"
-[[ "${rule_count}" == 2 ]]
+[[ ${rule_count} == 2 ]]
 
 cat >"${TEST_TMP}/peer.py" <<'PY'
 import pathlib
@@ -204,14 +204,14 @@ PY
 
 wait_file() {
     for _ in {1..300}; do
-        [[ -f "$1" ]] && return
+        [[ -f $1 ]] && return
         sleep 0.01
     done
     return 1
 }
 for server_ns in "${wan_ns}" "${docker_ns}"; do
     for family in 4 6; do
-        [[ "${family}" == 4 ]] && bind_addr=0.0.0.0 || bind_addr=::
+        [[ ${family} == 4 ]] && bind_addr=0.0.0.0 || bind_addr=::
         for protocol in tcp udp; do
             ready="${TEST_TMP}/${server_ns}-${family}-${protocol}"
             nsenter -t "${server_ns}" -n python3 "${TEST_TMP}/peer.py" server "${family}" "${protocol}" "${bind_addr}" 24242 "${ready}" &
@@ -235,7 +235,7 @@ probe() {
         return 1
     fi
     packets="$(nft -j list counter inet observer "path${family}" | jq '.nftables[] | select(.counter) | .counter.packets')"
-    if [[ "${fast}" == true ]]; then
+    if [[ ${fast} == true ]]; then
         ((packets < 64)) || {
             printf 'Expected offload, got %s classic-path packets\n' "${packets}" >&2
             return 1
@@ -277,8 +277,8 @@ probe "${vpn_ns}" 6 tcp 2001:db8:2::2 24242 2001:db9:1::2 true
 nft 'add table inet ban_test'
 nft 'add chain inet ban_test forward { type filter hook forward priority -1; policy accept; }'
 for family in 4 6; do
-    [[ "${family}" == 4 ]] && destination=198.18.0.1 || destination=2001:db8:2::1
-    [[ "${family}" == 4 ]] && expected=198.18.0.2 || expected=2001:db8:2::2
+    [[ ${family} == 4 ]] && destination=198.18.0.1 || destination=2001:db8:2::1
+    [[ ${family} == 4 ]] && expected=198.18.0.2 || expected=2001:db8:2::2
     ready="${TEST_TMP}/hold-${family}"
     nsenter -t "${wan_ns}" -n python3 "${TEST_TMP}/peer.py" hold "${family}" tcp "${destination}" 24444 "${expected}" "${ready}" &
     client_pid=$!
@@ -295,8 +295,8 @@ apply_rules_nftables >"${TEST_TMP}/refresh.log" 2>&1
 grep -Fq "no firewall update required" "${TEST_TMP}/refresh.log"
 vpn_after="$(nft list table inet wg0_nat)"
 docker_after="$(nft list table inet docker_test)"
-[[ "${vpn_after}" == "${vpn_before}" ]]
-[[ "${docker_after}" == "${docker_before}" ]]
+[[ ${vpn_after} == "${vpn_before}" ]]
+[[ ${docker_after} == "${docker_before}" ]]
 # Reject a malformed batch on the real kernel without altering any live table.
 rules_before="$(nft -s list ruleset)"
 cp -- "${TEMP_DIR}/nft_schema.nft" "${TEST_TMP}/saved-schema"
@@ -310,9 +310,9 @@ set +e
 ) >"${TEST_TMP}/invalid-batch.log" 2>&1
 status=$?
 set -e
-[[ "${status}" != 0 ]]
+[[ ${status} != 0 ]]
 grep -Fq 'failed validation' "${TEST_TMP}/invalid-batch.log"
 rules_after="$(nft -s list ruleset)"
-[[ "${rules_after}" == "${rules_before}" ]]
+[[ ${rules_after} == "${rules_before}" ]]
 # The disposable network namespace owns cleanup, including on older nft versions.
 printf 'Firewall NAT/offload kernel tests passed, including established-connection bans\n'

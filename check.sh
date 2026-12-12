@@ -56,22 +56,22 @@ for option in "$@"; do
 done
 
 commands=(bash)
-[[ "${run_static}" != true ]] || commands+=(checkbashisms dash git grep ruff shellcheck shfmt udevadm)
-[[ "${run_secrets}" != true ]] || commands+=(cat git gitleaks)
+[[ ${run_static} != true ]] || commands+=(checkbashisms dash git grep ruff shellcheck shfmt udevadm)
+[[ ${run_secrets} != true ]] || commands+=(cat git gitleaks)
 for command_name in "${commands[@]}"; do
     command -v "${command_name}" >/dev/null 2>&1 ||
         die "required command not found: ${command_name}"
 done
-if [[ "${run_static}" == true || "${run_secrets}" == true ]]; then
+if [[ ${run_static} == true || ${run_secrets} == true ]]; then
     git rev-parse --is-inside-work-tree >/dev/null 2>&1 ||
         die "repository root not found: ${REPO_ROOT}"
 fi
 
-if [[ "${run_static}" == true ]]; then
+if [[ ${run_static} == true ]]; then
     read_repository_files -- '*.sh'
     scripts=()
     for file in "${candidates[@]}"; do
-        [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
+        [[ ! -L ${file} ]] || die "symbolic-link input rejected: ${file}"
         [[ -f ${file} ]] && scripts+=("${file}")
     done
     ((${#scripts[@]} > 0)) || die "no shell scripts found"
@@ -127,7 +127,7 @@ if [[ "${run_static}" == true ]]; then
     read_repository_files -- '*.env.example'
     env_examples=()
     for file in "${candidates[@]}"; do
-        [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
+        [[ ! -L ${file} ]] || die "symbolic-link input rejected: ${file}"
         [[ -f ${file} ]] && env_examples+=("${file}")
     done
     if ((${#env_examples[@]})); then
@@ -138,8 +138,8 @@ if [[ "${run_static}" == true ]]; then
     read_repository_files -- '*.py'
     python_files=()
     for file in "${candidates[@]}"; do
-        [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
-        [[ -f "${file}" ]] && python_files+=("${file}")
+        [[ ! -L ${file} ]] || die "symbolic-link input rejected: ${file}"
+        [[ -f ${file} ]] && python_files+=("${file}")
     done
     if ((${#python_files[@]})); then
         ruff check --no-cache "${python_files[@]}"
@@ -152,8 +152,8 @@ if [[ "${run_static}" == true ]]; then
         rule_dir=$(mktemp -d)
         trap 'rm -rf -- "${rule_dir}"' EXIT
         for file in "${candidates[@]}"; do
-            [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
-            [[ -f "${file}" ]] || continue
+            [[ ! -L ${file} ]] || die "symbolic-link input rejected: ${file}"
+            [[ -f ${file} ]] || continue
             name="${file##*/}"
             cp -- "${file}" "${rule_dir}/${name%.example}"
             udevadm verify "${rule_dir}/${name%.example}"
@@ -162,7 +162,7 @@ if [[ "${run_static}" == true ]]; then
 
 fi
 
-if [[ "${run_tests}" == true ]]; then
+if [[ ${run_tests} == true ]]; then
     shopt -s nullglob
     tests=(tests/test_*.sh)
     ((${#tests[@]} > 0)) || die "no tests found"
@@ -189,14 +189,14 @@ if [[ "${run_tests}" == true ]]; then
     ((failed == 0)) || die 'test failures'
 fi
 
-if [[ "${run_secrets}" == true ]]; then
+if [[ ${run_secrets} == true ]]; then
 
     # Scan every file that Git could commit, including untracked units and
     # documentation, while naturally excluding ignored private inventories.
     read_repository_files
     repository_files=()
     for file in "${candidates[@]}"; do
-        [[ ! -L "${file}" ]] || die "symbolic-link input rejected: ${file}"
+        [[ ! -L ${file} ]] || die "symbolic-link input rejected: ${file}"
         [[ -f ${file} ]] && repository_files+=("${file}")
     done
 

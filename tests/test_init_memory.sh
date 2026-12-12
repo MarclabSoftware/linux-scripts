@@ -105,7 +105,7 @@ grep -qxF 'swap-priority = 100' "${zram_file}"
 grep -qxF "ExecStart=/bin/sh -c 'printf N > /sys/module/zswap/parameters/enabled'" \
     "${zswap_unit}"
 grep -qxF 'Requires=linux-scripts-zswap-disable.service' "${zram_dropin}"
-[[ ! -e "${legacy_file}" ]]
+[[ ! -e ${legacy_file} ]]
 if command -v systemd-analyze >/dev/null 2>&1; then
     systemd-analyze verify "${zswap_unit}"
 fi
@@ -116,7 +116,7 @@ for config_file in \
     "${zswap_unit}" \
     "${zram_dropin}"; do
     config_mode="$(stat -c '%a' -- "${config_file}")"
-    [[ "${config_mode}" == 644 ]]
+    [[ ${config_mode} == 644 ]]
 done
 
 grep -qxF "sysctl --load=${sysctl_file}" "${command_log}"
@@ -141,9 +141,9 @@ fi
 # Disabling zram removes only files owned by this module.
 CONFIG_MEMORY_ZRAM_ENABLED=false
 configureMemory "${TEST_TMP}" >/dev/null
-[[ ! -e "${zram_file}" ]]
-[[ ! -e "${zswap_unit}" ]]
-[[ ! -e "${zram_dropin}" ]]
-[[ -e "${sysctl_file}" ]]
+[[ ! -e ${zram_file} ]]
+[[ ! -e ${zswap_unit} ]]
+[[ ! -e ${zram_dropin} ]]
+[[ -e ${sysctl_file} ]]
 
 printf 'init memory tests passed\n'

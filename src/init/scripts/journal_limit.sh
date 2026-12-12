@@ -14,7 +14,7 @@ validateJournalLimits() {
         CONFIG_JOURNAL_SYSTEM_MAX_USE \
         CONFIG_JOURNAL_SYSTEM_MAX_FILE_SIZE; do
         value="${!setting:-}"
-        [[ "${value}" =~ ^[0-9]+[KMGTPE]?$ ]] || {
+        [[ ${value} =~ ^[0-9]+[KMGTPE]?$ ]] || {
             printf '%s must be a size in bytes or use K, M, G, T, P or E\n' \
                 "${setting}" >&2
             return 1
@@ -52,12 +52,12 @@ limitJournal() {
     fi
 
     # Remove only the drop-in written by older releases of this module.
-    if [[ -e "${legacy_conf_f}" || -L "${legacy_conf_f}" ]]; then
+    if [[ -e ${legacy_conf_f} || -L ${legacy_conf_f} ]]; then
         rm -f -- "${legacy_conf_f}"
         configuration_changed=true
     fi
 
-    if [[ "${configuration_changed}" == false ]]; then
+    if [[ ${configuration_changed} == false ]]; then
         printf 'Journal limits are already current: %s\n' "${journal_conf_f}"
         return 0
     fi

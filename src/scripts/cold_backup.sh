@@ -13,7 +13,7 @@
 
 set -Eeuo pipefail
 
-if [[ "${BASH_SOURCE[0]}" == "$0" && ("${1:-}" == --help || "${1:-}" == -h) ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
     cat <<'HELP'
 Usage: sudo ./cold_backup.sh [--force-nvme]
        ./cold_backup.sh --dry-run [-n] [--force-nvme]
@@ -43,8 +43,8 @@ load_environment() {
     local env_file="${COLD_BACKUP_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || die "environment file not found: ${env_file}"
-    [[ -f "${env_file}" && -r "${env_file}" ]] || die "environment file is not readable: ${env_file}"
+    [[ -e ${env_file} ]] || die "environment file not found: ${env_file}"
+    [[ -f ${env_file} && -r ${env_file} ]] || die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) || die "environment file must not be group/world writable: ${env_file}"
 
@@ -88,7 +88,7 @@ readonly REQUIRED_COMMANDS=(rsync findmnt blkid realpath mount umount sync flock
 # --stats: Give some file-transfer stats
 # --exclude: Skip Windows system folders
 DRY_RUN=false
-RSYNC_OPTS=(-rltDvh --info=progress2 --inplace --delete --modify-window=1 --numeric-ids --stats "--exclude=\$RECYCLE.BIN" "--exclude=System Volume Information")
+RSYNC_OPTS=(-rltDvh --info=progress2 --inplace --delete --modify-window=1 --numeric-ids --stats '--exclude=$RECYCLE.BIN' "--exclude=System Volume Information")
 
 # Tracks backup drives to unmount during cleanup
 MOUNT_POINTS_TO_UNMOUNT=()
@@ -159,7 +159,7 @@ setup_signal_handlers() {
 check_dependencies() {
     local missing_commands=()
     local -a commands=("${REQUIRED_COMMANDS[@]}")
-    [[ "${DRY_RUN}" != true ]] || commands=(rsync findmnt blkid realpath)
+    [[ ${DRY_RUN} != true ]] || commands=(rsync findmnt blkid realpath)
     for cmd in "${commands[@]}"; do
         command -v "${cmd}" >/dev/null 2>&1 || missing_commands+=("${cmd}")
     done
@@ -178,7 +178,7 @@ ensure_mounted() {
 
     if findmnt --real -M "${mount_point}" >/dev/null; then
         log "INFO" "Drive (${uuid}) is already mounted at ${mount_point}."
-    elif [[ "${DRY_RUN}" == true ]]; then
+    elif [[ ${DRY_RUN} == true ]]; then
         log "ERROR" "Dry-run requires an already mounted drive at ${mount_point}; no mount was attempted."
         return 1
     elif mount "${mount_point}"; then
@@ -193,19 +193,19 @@ ensure_mounted() {
         log "ERROR" "Failed to read mounted filesystem info at ${mount_point}."
         return 1
     fi
-    if [[ -z "${mounted_uuid}" ]]; then
+    if [[ -z ${mounted_uuid} ]]; then
         if ! mount_source="$(findmnt --real -n -o SOURCE -M "${mount_point}")"; then
             log "ERROR" "Failed to read mounted source at ${mount_point}."
             return 1
         fi
-        if [[ "${mount_source}" == UUID=* ]]; then
+        if [[ ${mount_source} == UUID=* ]]; then
             mounted_uuid="${mount_source#UUID=}"
         elif ! mounted_uuid="$(blkid -s UUID -o value "${mount_source}")"; then
             log "ERROR" "Failed to read UUID from mounted source ${mount_source}."
             return 1
         fi
     fi
-    if [[ -z "${mounted_uuid}" || "${mounted_uuid^^}" != "${uuid^^}" ]]; then
+    if [[ -z ${mounted_uuid} || ${mounted_uuid^^} != "${uuid^^}" ]]; then
         log "ERROR" "Mounted filesystem at ${mount_point} has UUID '${mounted_uuid:-unknown}', expected '${uuid}'."
         return 1
     fi
@@ -235,7 +235,7 @@ prepare_drive() {
         return 1
     fi
 
-    if [[ "${DRY_RUN}" != true && ! -w "${mount_point}" ]]; then
+    if [[ ${DRY_RUN} != true && ! -w ${mount_point} ]]; then
         log "ERROR" "${label} mount point is read-only. Skipping."
         return 1
     fi
@@ -259,16 +259,16 @@ run_rsync() {
     local source_path source_mount
     source_path="$(realpath -ms -- "${src}")" || return
     source_mount="$(realpath -ms -- "${SRC_DATA_MOUNT}")" || return
-    if [[ "${source_path}" == "${source_mount}" || "${source_path}" == "${source_mount%/}/"* ]] &&
+    if [[ ${source_path} == "${source_mount}" || ${source_path} == "${source_mount%/}/"* ]] &&
         ! findmnt --real -M "${SRC_DATA_MOUNT}" >/dev/null; then
         log "ERROR" "Source mount is not mounted: ${SRC_DATA_MOUNT}. Refusing rsync --delete."
         return 1
     fi
-    if [[ ! -d "${src}" ]]; then
+    if [[ ! -d ${src} ]]; then
         log "ERROR" "Source directory not found: ${src}"
         return 1
     fi
-    if [[ "${DRY_RUN}" != true ]] && ! mkdir -p -- "${dest}"; then
+    if [[ ${DRY_RUN} != true ]] && ! mkdir -p -- "${dest}"; then
         log "ERROR" "Failed to create destination directory: ${dest}"
         return 1
     fi
@@ -317,41 +317,41 @@ perform_hdd_backup() {
 validate_configuration() {
     local path
     for path in "${SRC_DATA_MOUNT}" "${SRC_HOME}" "${LOCK_FILE}"; do
-        [[ "${path}" == /* && "${path}" != *[$'\r\n']* ]] ||
+        [[ ${path} == /* && ${path} != *[$'\r\n']* ]] ||
             die "source and lock paths must be absolute single-line paths"
     done
     for path in "${MOUNT_NVME}" "${MOUNT_HDD}" "${SRC_DATA_PARTIAL}" "${SRC_DATA_FULL}"; do
-        [[ -z "${path}" || ("${path}" == /* && "${path}" != *[$'\r\n']*) ]] ||
+        [[ -z ${path} || (${path} == /* && ${path} != *[$'\r\n']*) ]] ||
             die "backup mount and data paths must be absolute single-line paths"
     done
     for path in "${MOUNT_NVME}" "${MOUNT_HDD}"; do
-        [[ -z "${path}" ]] && continue
-        [[ "${path}" != / && "${path}" != *'/../'* && "${path}" != */.. &&
-            "${path}" != *'/./'* && "${path}" != */. && "${path}" != *'//'* ]] ||
+        [[ -z ${path} ]] && continue
+        [[ ${path} != / && ${path} != *'/../'* && ${path} != */.. &&
+            ${path} != *'/./'* && ${path} != */. && ${path} != *'//'* ]] ||
             die "backup mount must name a dedicated mount point without dot segments"
     done
     for path in "${DEST_NVME_BULK}" "${DEST_NVME_HOME}" "${DEST_HDD_BULK}" "${DEST_HDD_HOME}"; do
-        [[ "${path}" == /* && "${path}" != *[$'\r\n']* &&
-            "${path}" != *'/../'* && "${path}" != */.. ]] ||
+        [[ ${path} == /* && ${path} != *[$'\r\n']* &&
+            ${path} != *'/../'* && ${path} != */.. ]] ||
             die "destination suffix must stay below its backup mount (absolute, no parent traversal)"
     done
-    [[ -n "${UUID_NVME}" || -n "${UUID_HDD}" ]] ||
+    [[ -n ${UUID_NVME} || -n ${UUID_HDD} ]] ||
         die "configure at least one backup drive UUID"
-    [[ -z "${UUID_NVME}" || -n "${MOUNT_NVME}" ]] ||
+    [[ -z ${UUID_NVME} || -n ${MOUNT_NVME} ]] ||
         die "COLD_BACKUP_NVME_MOUNT is required when the NVMe UUID is configured"
-    [[ -z "${UUID_NVME}" || -n "${SRC_DATA_PARTIAL}" ]] ||
+    [[ -z ${UUID_NVME} || -n ${SRC_DATA_PARTIAL} ]] ||
         die "COLD_BACKUP_NVME_DATA_SOURCE is required when the NVMe UUID is configured"
-    [[ -z "${UUID_HDD}" || -n "${MOUNT_HDD}" ]] ||
+    [[ -z ${UUID_HDD} || -n ${MOUNT_HDD} ]] ||
         die "COLD_BACKUP_HDD_MOUNT is required when the HDD UUID is configured"
-    [[ -z "${UUID_HDD}" || -n "${SRC_DATA_FULL}" ]] ||
+    [[ -z ${UUID_HDD} || -n ${SRC_DATA_FULL} ]] ||
         die "COLD_BACKUP_HDD_DATA_SOURCE is required when the HDD UUID is configured"
-    [[ "${SRC_DATA_MOUNT}" == /* && "${SRC_HOME}" == /* ]] ||
+    [[ ${SRC_DATA_MOUNT} == /* && ${SRC_HOME} == /* ]] ||
         die "source mount and home source must be absolute paths"
-    [[ -z "${SRC_DATA_FULL}" || "${SRC_DATA_FULL}" == /* ]] ||
+    [[ -z ${SRC_DATA_FULL} || ${SRC_DATA_FULL} == /* ]] ||
         die "COLD_BACKUP_HDD_DATA_SOURCE must be an absolute path"
-    [[ -z "${SRC_DATA_PARTIAL}" || "${SRC_DATA_PARTIAL}" == /* ]] ||
+    [[ -z ${SRC_DATA_PARTIAL} || ${SRC_DATA_PARTIAL} == /* ]] ||
         die "COLD_BACKUP_NVME_DATA_SOURCE must be an absolute path"
-    [[ "${LOCK_FILE}" == /* ]] || die "COLD_BACKUP_LOCK_FILE must be an absolute path"
+    [[ ${LOCK_FILE} == /* ]] || die "COLD_BACKUP_LOCK_FILE must be an absolute path"
 }
 
 main() {
@@ -384,15 +384,15 @@ main() {
     done
 
     validate_configuration
-    [[ "${force_nvme}" == false || -n "${UUID_NVME}" ]] ||
+    [[ ${force_nvme} == false || -n ${UUID_NVME} ]] ||
         die "--force-nvme requires COLD_BACKUP_NVME_UUID"
-    if [[ "${check_config}" == true ]]; then
+    if [[ ${check_config} == true ]]; then
         printf 'cold_backup configuration is valid\n'
         exit 0
     fi
 
     check_dependencies
-    if [[ "${DRY_RUN}" != true ]]; then
+    if [[ ${DRY_RUN} != true ]]; then
         ((EUID == 0)) || die "Please run as root/sudo"
         setup_signal_handlers
         exec 200>"${LOCK_FILE}" || die "Failed to acquire lock file descriptor."
@@ -408,14 +408,14 @@ main() {
     local GLOBAL_EXIT_CODE=0
 
     # 1. Detection Phase
-    if [[ -n "${UUID_NVME}" ]] && blkid -U "${UUID_NVME}" >/dev/null 2>&1; then
+    if [[ -n ${UUID_NVME} ]] && blkid -U "${UUID_NVME}" >/dev/null 2>&1; then
         nvme_found=true
     fi
-    if [[ -n "${UUID_HDD}" ]] && blkid -U "${UUID_HDD}" >/dev/null 2>&1; then
+    if [[ -n ${UUID_HDD} ]] && blkid -U "${UUID_HDD}" >/dev/null 2>&1; then
         hdd_found=true
     fi
 
-    if [[ "${nvme_found}" == false && "${hdd_found}" == false && "${force_nvme}" == false ]]; then
+    if [[ ${nvme_found} == false && ${hdd_found} == false && ${force_nvme} == false ]]; then
         log "WARN" "No configured backup drives were detected."
         log "WARN" "Please connect a drive and retry."
         exit 1
@@ -425,8 +425,8 @@ main() {
 
     # 2. Execution Phase (Priority: NVMe -> HDD)
 
-    if [[ "${nvme_found}" == true || "${force_nvme}" == true ]]; then
-        if [[ "${force_nvme}" == true && "${nvme_found}" == false ]]; then
+    if [[ ${nvme_found} == true || ${force_nvme} == true ]]; then
+        if [[ ${force_nvme} == true && ${nvme_found} == false ]]; then
             log "WARN" "Forcing NVMe backup even though UUID detection did not find it."
         fi
         # This helper returns errors explicitly to the enclosing decision.
@@ -434,9 +434,9 @@ main() {
         perform_nvme_backup || GLOBAL_EXIT_CODE=1
     fi
 
-    if [[ "${hdd_found}" == true ]]; then
+    if [[ ${hdd_found} == true ]]; then
         # Logic decision: If NVMe ran, we still run HDD but warn user it might take time
-        if [[ "${nvme_found}" == true ]]; then
+        if [[ ${nvme_found} == true ]]; then
             log "INFO" "NVMe backup finished. Proceeding to HDD backup..."
         fi
         # This helper returns errors explicitly to the enclosing decision.
@@ -457,6 +457,6 @@ main() {
 }
 
 # Run only when executed; tests may source the helpers with synthetic config.
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     main "$@"
 fi

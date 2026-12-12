@@ -12,13 +12,13 @@ validateDockerLoginConfiguration() {
     local registry="${CONFIG_DOCKER_REGISTRY:-}"
     local username="${CONFIG_DOCKER_USERNAME:-}"
 
-    if [[ "${registry}" == -* ||
-        "${registry}" == */* ||
-        "${registry}" == *[[:space:]]* ]]; then
+    if [[ ${registry} == -* ||
+        ${registry} == */* ||
+        ${registry} == *[[:space:]]* ]]; then
         printf 'CONFIG_DOCKER_REGISTRY must be empty or hostname[:port]\n' >&2
         return 1
     fi
-    if [[ "${username}" == *[[:space:]]* ]]; then
+    if [[ ${username} == *[[:space:]]* ]]; then
         printf 'CONFIG_DOCKER_USERNAME must not contain whitespace\n' >&2
         return 1
     fi
@@ -37,11 +37,11 @@ dockerLogin() {
     username="${CONFIG_DOCKER_USERNAME:-}"
     target="${registry:-Docker Hub}"
     login_command=("${docker_path}" login)
-    [[ -z "${username}" ]] || login_command+=(--username "${username}")
-    [[ -z "${registry}" ]] || login_command+=("${registry}")
+    [[ -z ${username} ]] || login_command+=(--username "${username}")
+    [[ -z ${registry} ]] || login_command+=("${registry}")
 
     printf '\nDocker registry login: %s\n' "${target}"
-    if [[ -z "${registry}" && -z "${username}" ]]; then
+    if [[ -z ${registry} && -z ${username} ]]; then
         printf 'Complete the displayed device code from any browser.\n'
     else
         printf 'Enter credentials in this terminal when prompted.\n'

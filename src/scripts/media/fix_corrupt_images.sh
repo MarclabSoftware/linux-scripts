@@ -47,7 +47,7 @@ is_corrupt() {
     local extension="${file##*.}"
 
     extension="${extension,,}"
-    if [[ "${extension}" == "jpg" || "${extension}" == "jpeg" ]] &&
+    if [[ ${extension} == "jpg" || ${extension} == "jpeg" ]] &&
         command -v jpeginfo >/dev/null 2>&1; then
         if jpeginfo -c "${file}" >/dev/null 2>&1; then
             return 1
@@ -69,7 +69,7 @@ repair_image() {
     local temp_file backup=""
     local original_copy="${file}.CORRUPT"
 
-    if [[ "${KEEP_ORIGINAL}" == "1" && -e "${original_copy}" ]]; then
+    if [[ ${KEEP_ORIGINAL} == "1" && -e ${original_copy} ]]; then
         media_log ERROR "Cannot preserve corrupt original; destination exists: ${original_copy}"
         return 1
     fi
@@ -83,7 +83,7 @@ repair_image() {
         rm -f -- "${temp_file}"
         return 1
     fi
-    if [[ ! -s "${temp_file}" ]]; then
+    if [[ ! -s ${temp_file} ]]; then
         rm -f -- "${temp_file}"
         return 1
     fi
@@ -94,7 +94,7 @@ repair_image() {
         return 1
     fi
 
-    [[ "${KEEP_ORIGINAL}" != "1" ]] || backup="${original_copy}"
+    [[ ${KEEP_ORIGINAL} != "1" ]] || backup="${original_copy}"
     # shellcheck disable=SC2310
     media_publish_output "${file}" "${file}" "${backup}" || {
         media_log ERROR "Cannot publish repaired image: ${file}"
@@ -107,16 +107,16 @@ mark_unrepairable() {
     local file="$1"
     local broken_file="${file}.BROKEN"
 
-    if [[ "${MARK_UNREPAIRABLE}" == "0" ]]; then
+    if [[ ${MARK_UNREPAIRABLE} == "0" ]]; then
         media_log ERROR "Repair failed; original left untouched: ${file}"
         return 1
     fi
-    if [[ -e "${broken_file}" ]]; then
+    if [[ -e ${broken_file} ]]; then
         media_log ERROR "Repair failed and marker destination exists: ${broken_file}"
         return 1
     fi
     mv -nT -- "${file}" "${broken_file}" || return
-    [[ ! -e "${file}" ]] || return 1
+    [[ ! -e ${file} ]] || return 1
     media_log WARN "Repair failed; renamed file to ${broken_file}"
 }
 
@@ -132,7 +132,7 @@ esac
 
 (($# == 1)) || media_die "usage: fix_corrupt_images.sh DIRECTORY"
 validate_config
-[[ -d "$1" ]] || media_die "directory not found: $1"
+[[ -d $1 ]] || media_die "directory not found: $1"
 for command_name in ffmpeg find stat cmp; do
     media_require_command "${command_name}"
 done

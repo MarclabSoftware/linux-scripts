@@ -22,9 +22,9 @@ grep -Fx 'set tabsize 4' "${config_file}" >/dev/null
 include_count="$(grep -cxF 'include "/usr/share/nano/*.nanorc"' "${config_file}")"
 linenumbers_count="$(grep -cxF 'set linenumbers' "${config_file}")"
 config_mode="$(stat -c '%a' "${config_file}")"
-[[ "${include_count}" == 1 ]]
-[[ "${linenumbers_count}" == 1 ]]
-[[ "${config_mode}" == 644 ]]
+[[ ${include_count} == 1 ]]
+[[ ${linenumbers_count} == 1 ]]
+[[ ${config_mode} == 644 ]]
 
 symlink_file="${TEST_TMP}/linked.nanorc"
 ln -s -- "${config_file}" "${symlink_file}"

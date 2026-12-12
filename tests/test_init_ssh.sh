@@ -31,9 +31,9 @@ key_count="$(grep -cxF -- "${CONFIG_SSH_KEY_USER}" \
     "${user_home}/.ssh/authorized_keys")"
 ssh_dir_mode="$(stat -c '%a' "${user_home}/.ssh")"
 authorized_keys_mode="$(stat -c '%a' "${user_home}/.ssh/authorized_keys")"
-[[ "${key_count}" == 1 ]]
-[[ "${ssh_dir_mode}" == 700 ]]
-[[ "${authorized_keys_mode}" == 600 ]]
+[[ ${key_count} == 1 ]]
+[[ ${ssh_dir_mode} == 700 ]]
+[[ ${authorized_keys_mode} == 600 ]]
 chmod 0700 -- "${user_home}"
 validateSSHUserAccess "${user_home}" "${CONFIG_USER}"
 chmod 0770 -- "${user_home}/.ssh"
@@ -63,9 +63,9 @@ known_host_count="$(grep -cF -- "${key_data}" "${known_hosts_target}")"
 known_hosts_comment_count="$(grep -cxF '# Verified test inventory' \
     "${known_hosts_target}")"
 known_hosts_mode="$(stat -c '%a' "${known_hosts_target}")"
-[[ "${known_host_count}" == 2 ]]
-[[ "${known_hosts_comment_count}" == 1 ]]
-[[ "${known_hosts_mode}" == 644 ]]
+[[ ${known_host_count} == 2 ]]
+[[ ${known_hosts_comment_count} == 1 ]]
+[[ ${known_hosts_mode} == 644 ]]
 
 CONFIG_SSH_PORT="2222"
 CONFIG_SSH_ADDRESS_FAMILY="inet"
@@ -89,8 +89,8 @@ ssh-keygen() {
     local key_type=""
     local key_bits="default"
 
-    if [[ "$1" == -lf ]]; then
-        [[ -f "$2" ]] || return 1
+    if [[ $1 == -lf ]]; then
+        [[ -f $2 ]] || return 1
         printf '4096 SHA256:test %s (TEST)\n' "$2"
         return 0
     fi
@@ -119,7 +119,7 @@ ssh-keygen() {
                 ;;
         esac
     done
-    [[ -n "${output_file}" && -n "${key_type}" ]] || return 2
+    [[ -n ${output_file} && -n ${key_type} ]] || return 2
     ((SSH_KEYGEN_GENERATION += 1))
     printf 'generation=%s type=%s bits=%s\n' \
         "${SSH_KEYGEN_GENERATION}" "${key_type}" "${key_bits}" \
@@ -129,14 +129,14 @@ ssh-keygen() {
 }
 
 ssh() {
-    [[ "$1" == -Q && "$2" == key ]] || return 2
+    [[ $1 == -Q && $2 == key ]] || return 2
     printf '%s\n' ssh-ed25519 ssh-mldsa44-ed25519@openssh.com
 }
 
 sshd() {
     local password_authentication=no
 
-    [[ "${SSHD_TEST_FAIL_EFFECTIVE}" != true ]] ||
+    [[ ${SSHD_TEST_FAIL_EFFECTIVE} != true ]] ||
         password_authentication=yes
     case "$1" in
         -t)
@@ -171,8 +171,8 @@ sshd() {
 systemctl() {
     case "$1" in
         is-active)
-            [[ "${SSH_SERVICE_ACTIVE}" == true &&
-                "${3:-}" == sshd.service ]]
+            [[ ${SSH_SERVICE_ACTIVE} == true &&
+                ${3:-} == sshd.service ]]
             ;;
         enable)
             printf 'enable %s\n' "$2" >>"${SYSTEMCTL_LOG}"
@@ -218,26 +218,26 @@ grep -Fx "AllowUsers ${CONFIG_USER}" "${target_config}" >/dev/null
 target_mode="$(stat -c '%a' "${target_config}")"
 rsa_mode="$(stat -c '%a' "${HOST_KEY_DIR}/ssh_host_rsa_key")"
 reload_count="$(grep -cxF sshd.service "${SYSTEMCTL_LOG}")"
-[[ "${target_mode}" == 644 ]]
-[[ "${rsa_mode}" == 600 ]]
+[[ ${target_mode} == 644 ]]
+[[ ${rsa_mode} == 600 ]]
 grep -F 'bits=4096' "${HOST_KEY_DIR}/ssh_host_rsa_key" >/dev/null
 [[ ! -e "${HOST_KEY_DIR}/ssh_host_ecdsa_key" ]]
-[[ "${reload_count}" == 1 ]]
-[[ -f "${INIT_SSH_HOST_KEY_MARKER}" ]]
+[[ ${reload_count} == 1 ]]
+[[ -f ${INIT_SSH_HOST_KEY_MARKER} ]]
 
 # A normal rerun reapplies policy without rotating the host identity.
 first_rsa_key="$(<"${HOST_KEY_DIR}/ssh_host_rsa_key")"
 hardenSSH "${main_config}" "${drop_in_dir}" "${HOST_KEY_DIR}" >/dev/null
 [[ "$(<"${HOST_KEY_DIR}/ssh_host_rsa_key")" == "${first_rsa_key}" ]]
 reload_count="$(grep -cxF sshd.service "${SYSTEMCTL_LOG}")"
-[[ "${reload_count}" == 1 ]]
+[[ ${reload_count} == 1 ]]
 
 # The explicit force flag remains available for an intentional later rotation.
 CONFIG_SSH_FORCE_HOST_KEY_ROTATION=true
 hardenSSH "${main_config}" "${drop_in_dir}" "${HOST_KEY_DIR}" >/dev/null
 [[ "$(<"${HOST_KEY_DIR}/ssh_host_rsa_key")" != "${first_rsa_key}" ]]
 reload_count="$(grep -cxF sshd.service "${SYSTEMCTL_LOG}")"
-[[ "${reload_count}" == 2 ]]
+[[ ${reload_count} == 2 ]]
 
 # A failed effective-policy check restores both the drop-in and host keys.
 previous_config="$(<"${target_config}")"
@@ -248,7 +248,7 @@ expect_failure hardenSSH "${main_config}" "${drop_in_dir}" "${HOST_KEY_DIR}"
 [[ "$(<"${target_config}")" == "${previous_config}" ]]
 [[ "$(<"${HOST_KEY_DIR}/ssh_host_rsa_key")" == "${previous_rsa_key}" ]]
 reload_count="$(grep -cxF sshd.service "${SYSTEMCTL_LOG}")"
-[[ "${reload_count}" == 2 ]]
+[[ ${reload_count} == 2 ]]
 
 # A rejected inventory must leave even the earlier key types untouched.
 recovery_home="${TEST_TMP}/recovery-keys"
@@ -270,8 +270,8 @@ command mv -- "${TEST_TMP}/ecdsa-original" "${recovery_home}/ssh_host_ecdsa_key"
 # Simulate a write failure after RSA has already moved into the backup.
 FAIL_HOST_KEY_MOVE=true
 mv() {
-    if [[ "${FAIL_HOST_KEY_MOVE}" == true &&
-        "${2:-}" == "${recovery_home}/ssh_host_ecdsa_key" ]]; then
+    if [[ ${FAIL_HOST_KEY_MOVE} == true &&
+        ${2:-} == "${recovery_home}/ssh_host_ecdsa_key" ]]; then
         return 41
     fi
     command mv "$@"
@@ -290,8 +290,8 @@ backupSSHHostKeys "${recovery_home}" "${recovery_backup}"
 printf 'new identity\n' >"${recovery_home}/ssh_host_mldsa44_ed25519_key"
 FAIL_HOST_KEY_RESTORE=true
 cp() {
-    if [[ "${FAIL_HOST_KEY_RESTORE}" == true &&
-        "${*: -1}" == "${recovery_home}/ssh_host_ecdsa_key" ]]; then
+    if [[ ${FAIL_HOST_KEY_RESTORE} == true &&
+        ${*: -1} == "${recovery_home}/ssh_host_ecdsa_key" ]]; then
         return 42
     fi
     command cp "$@"

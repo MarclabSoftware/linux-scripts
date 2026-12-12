@@ -35,7 +35,7 @@ trap cleanup EXIT
 
 validate_config() {
     media_configure_encoder
-    [[ "${MIN_VIDEO_BYTES}" =~ ^[1-9][0-9]*$ ]] ||
+    [[ ${MIN_VIDEO_BYTES} =~ ^[1-9][0-9]*$ ]] ||
         media_die "MEDIA_MIN_VIDEO_BYTES must be a positive integer"
     media_validate_boolean MEDIA_MARK_UNREPAIRABLE "${MARK_BROKEN}"
 }
@@ -44,16 +44,16 @@ mark_broken() {
     local input_file="$1"
     local broken_file="${input_file}.BROKEN"
 
-    if [[ "${MARK_BROKEN}" == "0" ]]; then
+    if [[ ${MARK_BROKEN} == "0" ]]; then
         media_log ERROR "Invalid MP4 left untouched: ${input_file}"
         return 1
     fi
-    if [[ -e "${broken_file}" ]]; then
+    if [[ -e ${broken_file} ]]; then
         media_log ERROR "Cannot mark invalid MP4; destination exists: ${broken_file}"
         return 1
     fi
     mv -nT -- "${input_file}" "${broken_file}" || return
-    [[ ! -e "${input_file}" ]] || return 1
+    [[ ! -e ${input_file} ]] || return 1
     media_log WARN "Renamed invalid MP4 to ${broken_file}"
 }
 
@@ -74,7 +74,7 @@ process_mp4() {
     # Missing streams are expected probe outcomes and handled below.
     # shellcheck disable=SC2310
     video_codec="$(codec_name "${input_file}" || true)"
-    if [[ -z "${video_codec}" ]]; then
+    if [[ -z ${video_codec} ]]; then
         media_log ERROR "No readable video stream: ${input_file}"
         mark_broken "${input_file}"
         return 1
@@ -93,7 +93,7 @@ process_mp4() {
         rm -f -- "${temp_file}"
         return 1
     fi
-    if [[ ! -s "${temp_file}" ]]; then
+    if [[ ! -s ${temp_file} ]]; then
         media_log ERROR "Standardized output is empty: ${input_file}"
         rm -f -- "${temp_file}"
         return 1
@@ -130,7 +130,7 @@ esac
 
 (($# == 1)) || media_die "usage: standardize_mp4.sh DIRECTORY"
 validate_config
-[[ -d "$1" ]] || media_die "directory not found: $1"
+[[ -d $1 ]] || media_die "directory not found: $1"
 for command_name in ffmpeg ffprobe python3 find sed stat cmp; do
     media_require_command "${command_name}"
 done

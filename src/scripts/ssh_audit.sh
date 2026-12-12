@@ -8,7 +8,7 @@
 
 set -Eeuo pipefail
 
-if [[ "${BASH_SOURCE[0]}" == "$0" && ("${1:-}" == --help || "${1:-}" == -h) ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
     cat <<'HELP'
 Usage: ./ssh_audit.sh [SSH-AUDIT OPTIONS ...]
 Without arguments, audit localhost using SSH_AUDIT_PORT, the SSH session port,
@@ -42,7 +42,7 @@ log() {
     printf '[%(%Y-%m-%d %H:%M:%S)T] [%s] %s\n' -1 "$1" "$2" >&2
 }
 
-[[ "${EUID}" -eq 0 ]] && {
+[[ ${EUID} -eq 0 ]] && {
     log "ERROR" "Do not run as root"
     exit 1
 }
@@ -66,7 +66,7 @@ update_repository() {
                 log "ERROR" "Failed to update repository"
                 exit 1
             }
-    elif [[ -e "${TOOL_DIR}" ]]; then
+    elif [[ -e ${TOOL_DIR} ]]; then
         log "ERROR" "Tool path exists but is not a Git checkout: ${TOOL_DIR}"
         exit 1
     else
@@ -82,7 +82,7 @@ update_repository() {
 main() {
     log "INFO" "Starting SSH security audit"
 
-    [[ "${TOOL_DIR}" == /* ]] || {
+    [[ ${TOOL_DIR} == /* ]] || {
         log "ERROR" "SSH_AUDIT_TOOL_DIR must be an absolute path"
         exit 1
     }
@@ -106,7 +106,7 @@ main() {
         read -r -a connection_fields <<<"${SSH_CONNECTION-}"
         audit_port="${SSH_AUDIT_PORT:-${connection_fields[3]:-22}}"
 
-        if [[ ! "${audit_port}" =~ ^[0-9]{1,5}$ ]] ||
+        if [[ ! ${audit_port} =~ ^[0-9]{1,5}$ ]] ||
             ((10#${audit_port} < 1 || 10#${audit_port} > 65535)); then
             log "ERROR" "Invalid SSH_AUDIT_PORT: ${audit_port}"
             exit 1

@@ -49,10 +49,10 @@ grep -qxF '120.229.26.13' "${STAGING_V4}/it.ipdeny.list.v4"
 grep -qxF '120.229.26.013' "${ALLOW_DIR_V4}/it.ipdeny.list.v4"
 staged_time="$(stat -c %Y "${STAGING_V4}/it.ipdeny.list.v4")"
 cached_time="$(stat -c %Y "${ALLOW_DIR_V4}/it.ipdeny.list.v4")"
-[[ "${staged_time}" == "${cached_time}" ]]
+[[ ${staged_time} == "${cached_time}" ]]
 printf '192.0.2.0/24\n' >"${ALLOW_DIR_V4}/it.ripe.list.v4"
 restore_missing_expected_lists v4 it.ripe.list.v4
-[[ "${MISSING_EXPECTED_FILES[*]}" == v4:it.ripe.list.v4 ]]
+[[ ${MISSING_EXPECTED_FILES[*]} == v4:it.ripe.list.v4 ]]
 [[ ! -e "${STAGING_V4}/it.ripe.list.v4" ]]
 MISSING_EXPECTED_FILES=()
 printf '192.000.002.008 - 192.000.002.010\n' >"${ALLOW_DIR_V4}/it.ripe.list.v4"
@@ -74,9 +74,9 @@ for cache in '130.192.96.0/18' '130.192.96.0 - 130.192.159.255'; do
     if PATH="${TEST_TMP}/bin:${PATH}" GEOIP_MAX_DOWNLOAD_RETRIES=1 DNS_SERVERS='' \
         bash "${REPO_ROOT}/src/scripts/geo_ip_downloader.sh" -c ripe:IT -6 false -o "${offline_root}" \
         >"${TEST_TMP}/offline.output" 2>&1; then
-        [[ "${cache}" == *' - '* ]]
+        [[ ${cache} == *' - '* ]]
     else
-        [[ "${cache}" == */* ]]
+        [[ ${cache} == */* ]]
         grep -Fq 'Missing required Geo-IP list' "${TEST_TMP}/offline.output"
     fi
     grep -qxF "${cache}" "${offline_root}/v4/it.ripe.list.v4"

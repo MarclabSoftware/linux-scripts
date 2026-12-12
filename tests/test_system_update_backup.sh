@@ -56,25 +56,25 @@ EOF
             *) exit 2 ;;
         esac
         if "${REPO_ROOT}/src/scripts/update_${platform}.sh" >"${TEST_TMP}/run.output" 2>&1; then
-            [[ "${mode}" == success ]]
+            [[ ${mode} == success ]]
         else
-            [[ "${mode}" != success ]]
+            [[ ${mode} != success ]]
         fi
-        if [[ "${mode}" != success ]]; then
+        if [[ ${mode} != success ]]; then
             if grep -Eq '^(pacman|apt-get) ' "${TEST_TMP}/commands"; then
                 printf 'package update ran after a failed backup\n' >&2
                 exit 1
             fi
             published="$(find "${TEST_TMP}" -path "*/${platform}-backups/*" -type f -print -quit)"
-            [[ -z "${published}" ]]
+            [[ -z ${published} ]]
         else
             grep -Eq '^(pacman|apt-get) ' "${TEST_TMP}/commands"
             archives=("${TEST_TMP}/${platform}-backups/"*.tar.gz)
-            [[ "${#archives[@]}" == 1 && -f "${archives[0]}" ]]
+            [[ ${#archives[@]} == 1 && -f ${archives[0]} ]]
             mode_bits="$(stat -c %a "${archives[0]}")"
-            [[ "${mode_bits}" == 600 ]]
+            [[ ${mode_bits} == 600 ]]
             content="$(/usr/bin/tar -xOf "${archives[0]}" "${TEST_TMP#/}/input/config with spaces")"
-            [[ "${content}" == 'configuration data' ]]
+            [[ ${content} == 'configuration data' ]]
             grep -Fq 'Optional backup path is absent' "${TEST_TMP}/run.output"
         fi
     done

@@ -72,17 +72,17 @@ done
 readonly CONFIG_F="${config_file}"
 readonly check_config preflight
 
-[[ "${check_config}" != true || "${preflight}" != true ]] ||
+[[ ${check_config} != true || ${preflight} != true ]] ||
     die "--check-config and --preflight are mutually exclusive"
 
-[[ "${STATE_F}" == /* ]] || die "INIT_STATE_FILE must be absolute"
-[[ "${BOOT_ID_F}" == /* ]] || die "INIT_BOOT_ID_FILE must be absolute"
-[[ "${LOCK_F}" == /* ]] || die "INIT_LOCK_FILE must be absolute"
+[[ ${STATE_F} == /* ]] || die "INIT_STATE_FILE must be absolute"
+[[ ${BOOT_ID_F} == /* ]] || die "INIT_BOOT_ID_FILE must be absolute"
+[[ ${LOCK_F} == /* ]] || die "INIT_LOCK_FILE must be absolute"
 
 # shellcheck source=scripts/utils.sh
 . "${SCRIPT_D}/scripts/utils.sh"
 
-[[ -f "${CONFIG_F}" && -r "${CONFIG_F}" ]] ||
+[[ -f ${CONFIG_F} && -r ${CONFIG_F} ]] ||
     die "configuration file is not readable: ${CONFIG_F}"
 config_mode="$(stat -c '%a' "${CONFIG_F}")"
 (((8#${config_mode} & 8#077) == 0)) ||
@@ -93,7 +93,7 @@ config_mode="$(stat -c '%a' "${CONFIG_F}")"
 # shellcheck source=init.env.example
 . "${CONFIG_F}"
 
-[[ -n "${CONFIG_USER:-}" ]] || die "CONFIG_USER is required"
+[[ -n ${CONFIG_USER:-} ]] || die "CONFIG_USER is required"
 case "${CONFIG_PACKAGE_MANAGER:-}" in
     auto | pacman | apt) ;;
     *) die "CONFIG_PACKAGE_MANAGER must be auto, pacman or apt" ;;
@@ -127,7 +127,7 @@ readonly -a INIT_FLAGS=(
     CONFIG_INIT_DOCKER_COMPOSE_START
 )
 for flag_name in "${INIT_FLAGS[@]}"; do
-    [[ -v "${flag_name}" ]] || die "missing configuration flag: ${flag_name}"
+    [[ -v ${flag_name} ]] || die "missing configuration flag: ${flag_name}"
     case "${!flag_name}" in
         true | false) ;;
         *) die "${flag_name} must be true or false" ;;
@@ -136,37 +136,37 @@ done
 
 # Check enabled modules before the first package update. Explicit imports keep
 # the configuration flag, packaged file and validator together for static analysis.
-if [[ "${CONFIG_INIT_RFKILL}" == true ]]; then
+if [[ ${CONFIG_INIT_RFKILL} == true ]]; then
     # shellcheck source=scripts/rfkill.sh
     . "${SCRIPT_D}/scripts/rfkill.sh"
     validateRfkillTargets "${CONFIG_RFKILL_TARGETS:-}"
 fi
 
-if [[ "${CONFIG_INIT_JOURNAL_LIMIT}" == true ]]; then
+if [[ ${CONFIG_INIT_JOURNAL_LIMIT} == true ]]; then
     # shellcheck source=scripts/journal_limit.sh
     . "${SCRIPT_D}/scripts/journal_limit.sh"
     validateJournalLimits
 fi
 
-if [[ "${CONFIG_INIT_MEMORY_CONFIGURE}" == true ]]; then
+if [[ ${CONFIG_INIT_MEMORY_CONFIGURE} == true ]]; then
     # shellcheck source=scripts/memory.sh
     . "${SCRIPT_D}/scripts/memory.sh"
     validateMemoryConfiguration
 fi
 
-if [[ "${CONFIG_INIT_RPI_EEPROM_UPDATE}" == true ]]; then
+if [[ ${CONFIG_INIT_RPI_EEPROM_UPDATE} == true ]]; then
     # shellcheck source=scripts/rpi_eeprom.sh
     . "${SCRIPT_D}/scripts/rpi_eeprom.sh"
     validateRpiEepromConfiguration
 fi
 
-if [[ "${CONFIG_INIT_RPI_BOOT_CONFIGURE}" == true ]]; then
+if [[ ${CONFIG_INIT_RPI_BOOT_CONFIGURE} == true ]]; then
     # shellcheck source=scripts/rpi_boot_config.sh
     . "${SCRIPT_D}/scripts/rpi_boot_config.sh"
     validateRpiBootConfiguration
 fi
 
-if [[ "${CONFIG_INIT_USER_ADD_TO_GROUPS}" == true ]]; then
+if [[ ${CONFIG_INIT_USER_ADD_TO_GROUPS} == true ]]; then
     # Group existence is checked after package installation, but syntax can be
     # validated before --check-config returns or the host is changed.
     # shellcheck source=scripts/user_groups.sh
@@ -174,84 +174,84 @@ if [[ "${CONFIG_INIT_USER_ADD_TO_GROUPS}" == true ]]; then
     validateUserGroupConfiguration
 fi
 
-if [[ "${CONFIG_INIT_NETWORK_CONFIGURE}" == true ]]; then
+if [[ ${CONFIG_INIT_NETWORK_CONFIGURE} == true ]]; then
     # shellcheck source=scripts/network.sh
     . "${SCRIPT_D}/scripts/network.sh"
     validateNetworkConfiguration
 fi
 
-if [[ "${CONFIG_INIT_FSTRIM_ENABLE}" == true ]]; then
+if [[ ${CONFIG_INIT_FSTRIM_ENABLE} == true ]]; then
     # shellcheck source=scripts/fstrim.sh
     . "${SCRIPT_D}/scripts/fstrim.sh"
     validateFstrimConfiguration
 fi
 
-if [[ "${CONFIG_INIT_NTP_CUSTOMIZATION}" == true ]]; then
+if [[ ${CONFIG_INIT_NTP_CUSTOMIZATION} == true ]]; then
     # shellcheck source=scripts/ntp.sh
     . "${SCRIPT_D}/scripts/ntp.sh"
     validateNtpConfiguration
 fi
 
-if [[ "${CONFIG_INIT_SYSTEMD_RESOLVED_CONFIGURE}" == true ]]; then
+if [[ ${CONFIG_INIT_SYSTEMD_RESOLVED_CONFIGURE} == true ]]; then
     # shellcheck source=scripts/systemd_resolved.sh
     . "${SCRIPT_D}/scripts/systemd_resolved.sh"
     validateSystemdResolvedConfiguration
 fi
 
-if [[ "${CONFIG_INIT_DOCKER_DAEMON_CONFIGURE}" == true ]]; then
+if [[ ${CONFIG_INIT_DOCKER_DAEMON_CONFIGURE} == true ]]; then
     # dockerd performs its native validation after Docker is installed.
     # shellcheck source=scripts/docker_daemon.sh
     . "${SCRIPT_D}/scripts/docker_daemon.sh"
     validateDockerDaemonConfiguration
-    [[ "${CONFIG_INIT_SRV_DOCKER_ENABLE}" == true ]] ||
+    [[ ${CONFIG_INIT_SRV_DOCKER_ENABLE} == true ]] ||
         die "Docker daemon configuration requires Docker service provisioning"
 fi
 
-if [[ "${CONFIG_INIT_DOCKER_LOGIN}" == true ]]; then
+if [[ ${CONFIG_INIT_DOCKER_LOGIN} == true ]]; then
     # Registry login is interactive in phase two, after reboot.
     # shellcheck source=scripts/docker_login.sh
     . "${SCRIPT_D}/scripts/docker_login.sh"
     validateDockerLoginConfiguration
 fi
 
-if [[ "${CONFIG_INIT_DOCKER_NETWORK_ADD_CUSTOM_BRIDGE}" == true ]]; then
+if [[ ${CONFIG_INIT_DOCKER_NETWORK_ADD_CUSTOM_BRIDGE} == true ]]; then
     # shellcheck source=scripts/docker_custom_bridge.sh
     . "${SCRIPT_D}/scripts/docker_custom_bridge.sh"
     validateCustomDockerBridgeConfiguration
 fi
 
-if [[ "${CONFIG_INIT_SSH_KEYS_ADD}" == true ]]; then
+if [[ ${CONFIG_INIT_SSH_KEYS_ADD} == true ]]; then
     # shellcheck source=scripts/ssh_add_keys.sh
     . "${SCRIPT_D}/scripts/ssh_add_keys.sh"
     validateSSHKeyConfiguration
 fi
 
-if [[ "${CONFIG_INIT_SSH_HOSTS_ADD}" == true ]]; then
+if [[ ${CONFIG_INIT_SSH_HOSTS_ADD} == true ]]; then
     # shellcheck source=scripts/ssh_add_hosts.sh
     . "${SCRIPT_D}/scripts/ssh_add_hosts.sh"
     validateSSHKnownHostsConfiguration
 fi
 
-if [[ "${CONFIG_INIT_SSH_HARDENING}" == true ]]; then
+if [[ ${CONFIG_INIT_SSH_HARDENING} == true ]]; then
     # shellcheck source=scripts/ssh_hardening.sh
     . "${SCRIPT_D}/scripts/ssh_hardening.sh"
     validateSSHHardeningConfiguration
 fi
 
-if [[ "${CONFIG_INIT_BACKUP_RESTORE}" == true ]]; then
+if [[ ${CONFIG_INIT_BACKUP_RESTORE} == true ]]; then
     # Archive contents are inspected immediately before phase-two extraction.
     # shellcheck source=scripts/backup_restore.sh
     . "${SCRIPT_D}/scripts/backup_restore.sh"
     validateBackupRestoreConfiguration
 fi
-if [[ "${CONFIG_INIT_DOCKER_COMPOSE_START}" == true ]]; then
+if [[ ${CONFIG_INIT_DOCKER_COMPOSE_START} == true ]]; then
     # The Compose file and daemon are checked again at phase-two startup.
     # shellcheck source=scripts/docker_compose_start.sh
     . "${SCRIPT_D}/scripts/docker_compose_start.sh"
     validateDockerComposeConfiguration
 fi
 
-if [[ "${check_config}" == true ]]; then
+if [[ ${check_config} == true ]]; then
     printf 'init configuration is valid\n'
     exit 0
 fi
@@ -291,15 +291,15 @@ runPreflight() {
             ;;
     esac
 
-    if [[ "${CONFIG_INIT_SSH_HARDENING}" == true ]]; then
+    if [[ ${CONFIG_INIT_SSH_HARDENING} == true ]]; then
         checkCommand sshd
         checkCommand ssh
         checkCommand systemctl
 
         # A configured user key is installed before hardening. Otherwise the
         # existing account must already have safe public-key access.
-        if [[ "${CONFIG_INIT_SSH_KEYS_ADD}" != true ||
-            -z "${CONFIG_SSH_KEY_USER:-}" ]]; then
+        if [[ ${CONFIG_INIT_SSH_KEYS_ADD} != true ||
+            -z ${CONFIG_SSH_KEY_USER:-} ]]; then
             validateSSHUserAccess "${HOME_USER_D}" "${CONFIG_USER}"
         fi
         # activeSSHService is a predicate whose status is handled here.
@@ -315,7 +315,7 @@ runPreflight() {
         "${CONFIG_USER}" "${package_manager}"
 }
 
-if [[ "${preflight}" == true ]]; then
+if [[ ${preflight} == true ]]; then
     runPreflight
     exit 0
 fi
@@ -327,10 +327,10 @@ flock -n 9 || die "another provisioning process is already running"
 read_boot_id() {
     local boot_id
 
-    [[ -f "${BOOT_ID_F}" && -r "${BOOT_ID_F}" ]] ||
+    [[ -f ${BOOT_ID_F} && -r ${BOOT_ID_F} ]] ||
         die "boot ID file is not readable: ${BOOT_ID_F}"
     boot_id="$(<"${BOOT_ID_F}")"
-    [[ "${boot_id}" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] ||
+    [[ ${boot_id} =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] ||
         die "invalid boot ID in ${BOOT_ID_F}"
     printf '%s\n' "${boot_id}"
 }
@@ -338,17 +338,17 @@ read_boot_id() {
 read_phase_state() {
     local stored_boot_id
 
-    [[ -f "${STATE_F}" && -r "${STATE_F}" ]] ||
+    [[ -f ${STATE_F} && -r ${STATE_F} ]] ||
         die "phase state is not readable: ${STATE_F}"
     stored_boot_id="$(<"${STATE_F}")"
-    [[ "${stored_boot_id}" =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] ||
+    [[ ${stored_boot_id} =~ ^[[:xdigit:]]{8}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{4}-[[:xdigit:]]{12}$ ]] ||
         die "invalid phase state in ${STATE_F}; remove it after inspection"
     printf '%s\n' "${stored_boot_id}"
 }
 
 write_phase_state() (
     local state_boot_id="$1" state_dir="${STATE_F%/*}" temporary
-    [[ -n "${state_dir}" ]] || state_dir="/"
+    [[ -n ${state_dir} ]] || state_dir="/"
     install -d -m 0700 -- "${state_dir}" || return
     temporary="$(mktemp -- "${state_dir}/.init-state.XXXXXXXX")" || return
     trap 'rm -f -- "${temporary}"' EXIT
@@ -364,7 +364,7 @@ run_phase_one() {
     # part of this package-management step.
     updateSystem
 
-    if [[ "${CONFIG_INIT_PACKAGE_CLEANUP}" == true ]]; then
+    if [[ ${CONFIG_INIT_PACKAGE_CLEANUP} == true ]]; then
         # shellcheck source=scripts/package_cleanup.sh
         . "${SCRIPT_D}/scripts/package_cleanup.sh"
         cleanupPackages
@@ -373,76 +373,76 @@ run_phase_one() {
     # inconsistencies, so enforce the package-state gate before configuration.
     checkPackageConfiguration
 
-    if [[ "${CONFIG_INIT_RFKILL}" == true ]]; then
+    if [[ ${CONFIG_INIT_RFKILL} == true ]]; then
         blockRf
     fi
-    if [[ "${CONFIG_INIT_JOURNAL_LIMIT}" == true ]]; then
+    if [[ ${CONFIG_INIT_JOURNAL_LIMIT} == true ]]; then
         limitJournal
     fi
-    if [[ "${CONFIG_INIT_MEMORY_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_MEMORY_CONFIGURE} == true ]]; then
         configureMemory
     fi
-    if [[ "${CONFIG_INIT_PACMAN_ENABLE_COLORS}" == true ]]; then
+    if [[ ${CONFIG_INIT_PACMAN_ENABLE_COLORS} == true ]]; then
         # shellcheck source=scripts/pacman_colors.sh
         . "${SCRIPT_D}/scripts/pacman_colors.sh"
         setPacmanColors
     fi
-    if [[ "${CONFIG_INIT_RPI_EEPROM_UPDATE}" == true ]]; then
+    if [[ ${CONFIG_INIT_RPI_EEPROM_UPDATE} == true ]]; then
         configureRpiEeprom
     fi
-    if [[ "${CONFIG_INIT_RPI_BOOT_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_RPI_BOOT_CONFIGURE} == true ]]; then
         configureRpiBoot
     fi
-    if [[ "${CONFIG_INIT_USER_ADD_TO_GROUPS}" == true ]]; then
+    if [[ ${CONFIG_INIT_USER_ADD_TO_GROUPS} == true ]]; then
         addUserToGroups
     fi
-    if [[ "${CONFIG_INIT_USER_SUDO_WITHOUT_PWD}" == true ]]; then
+    if [[ ${CONFIG_INIT_USER_SUDO_WITHOUT_PWD} == true ]]; then
         # shellcheck source=scripts/user_passwordless_sudo.sh
         . "${SCRIPT_D}/scripts/user_passwordless_sudo.sh"
         enablePasswordlessSudo
     fi
-    if [[ "${CONFIG_INIT_SHELL_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_SHELL_CONFIGURE} == true ]]; then
         # shellcheck source=scripts/shell_environment.sh
         . "${SCRIPT_D}/scripts/shell_environment.sh"
         configureShellEnvironment
     fi
-    if [[ "${CONFIG_INIT_NANO_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_NANO_CONFIGURE} == true ]]; then
         # shellcheck source=scripts/nano_syntax_highlighting.sh
         . "${SCRIPT_D}/scripts/nano_syntax_highlighting.sh"
         configureNano
     fi
-    if [[ "${CONFIG_INIT_NETWORK_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_NETWORK_CONFIGURE} == true ]]; then
         configureNetwork
     fi
-    if [[ "${CONFIG_INIT_FSTRIM_ENABLE}" == true ]]; then
+    if [[ ${CONFIG_INIT_FSTRIM_ENABLE} == true ]]; then
         configureFstrim
     fi
-    if [[ "${CONFIG_INIT_NTP_CUSTOMIZATION}" == true ]]; then
+    if [[ ${CONFIG_INIT_NTP_CUSTOMIZATION} == true ]]; then
         customNtp
     fi
 
-    if [[ "${CONFIG_INIT_SSH_KEYS_ADD}" == true ]]; then
+    if [[ ${CONFIG_INIT_SSH_KEYS_ADD} == true ]]; then
         addSSHKeys
     fi
-    if [[ "${CONFIG_INIT_SSH_HOSTS_ADD}" == true ]]; then
+    if [[ ${CONFIG_INIT_SSH_HOSTS_ADD} == true ]]; then
         addSSHHosts
     fi
-    if [[ "${CONFIG_INIT_SSH_HARDENING}" == true ]]; then
+    if [[ ${CONFIG_INIT_SSH_HARDENING} == true ]]; then
         hardenSSH
     fi
 
-    if [[ "${CONFIG_INIT_SRV_BT_ENABLE}" == true ]]; then
+    if [[ ${CONFIG_INIT_SRV_BT_ENABLE} == true ]]; then
         enableService "bluetooth.service" true
     fi
-    if [[ "${CONFIG_INIT_DOCKER_DAEMON_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_DOCKER_DAEMON_CONFIGURE} == true ]]; then
         configureDockerDaemon
     fi
-    if [[ "${CONFIG_INIT_SRV_DOCKER_ENABLE}" == true ]]; then
+    if [[ ${CONFIG_INIT_SRV_DOCKER_ENABLE} == true ]]; then
         # Docker starts during the required reboot. Phase two can then verify
         # and use the daemon after user group membership is active.
         enableService "docker.service" false
     fi
-    if [[ "${CONFIG_INIT_SYSTEMD_RESOLVED_CONFIGURE}" == true ]]; then
+    if [[ ${CONFIG_INIT_SYSTEMD_RESOLVED_CONFIGURE} == true ]]; then
         configureSystemdResolved
     fi
 }
@@ -450,16 +450,16 @@ run_phase_one() {
 run_phase_two() {
     printf '\nProvisioning phase 2: post-reboot operations\n'
 
-    if [[ "${CONFIG_INIT_DOCKER_LOGIN}" == true ]]; then
+    if [[ ${CONFIG_INIT_DOCKER_LOGIN} == true ]]; then
         dockerLogin
     fi
-    if [[ "${CONFIG_INIT_DOCKER_NETWORK_ADD_CUSTOM_BRIDGE}" == true ]]; then
+    if [[ ${CONFIG_INIT_DOCKER_NETWORK_ADD_CUSTOM_BRIDGE} == true ]]; then
         createCustomDockerBridgeNetwork
     fi
-    if [[ "${CONFIG_INIT_BACKUP_RESTORE}" == true ]]; then
+    if [[ ${CONFIG_INIT_BACKUP_RESTORE} == true ]]; then
         restoreBackup
     fi
-    if [[ "${CONFIG_INIT_DOCKER_COMPOSE_START}" == true ]]; then
+    if [[ ${CONFIG_INIT_DOCKER_COMPOSE_START} == true ]]; then
         startDockerCompose
     fi
 }
@@ -467,10 +467,10 @@ run_phase_two() {
 current_boot_id="$(read_boot_id)"
 readonly current_boot_id
 
-if [[ -e "${STATE_F}" ]]; then
+if [[ -e ${STATE_F} ]]; then
     phase_one_boot_id="$(read_phase_state)"
     readonly phase_one_boot_id
-    if [[ "${phase_one_boot_id}" == "${current_boot_id}" ]]; then
+    if [[ ${phase_one_boot_id} == "${current_boot_id}" ]]; then
         die "phase 1 is complete; reboot before running init again"
     fi
 

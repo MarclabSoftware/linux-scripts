@@ -55,7 +55,7 @@ setup_signal_handlers() {
 
 # Logs the current DNS configuration for early-boot stability.
 log_dns_config() {
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
+    if [[ -n ${DNS_SERVERS:-} ]]; then
         log "INFO" "Custom DNS resolution active (Servers: ${DNS_SERVERS})"
     else
         log "INFO" "Custom DNS resolution disabled (using system resolver)"
@@ -72,18 +72,18 @@ _resolve_hostname() {
     local IFS=$' \t\n' # DNS_SERVERS uses shell whitespace, cached addresses use spaces.
     local ip rrtype ns
 
-    if [[ -n "${DNS_SERVERS:-}" ]]; then
+    if [[ -n ${DNS_SERVERS:-} ]]; then
         answer="${RESOLVED_HOSTS_CACHE[${host}]:-}"
-        if [[ -z "${answer}" ]]; then
+        if [[ -z ${answer} ]]; then
             read -ra servers <<<"${DNS_SERVERS}"
             for ns in "${servers[@]}"; do
                 for rrtype in "${rrtypes[@]}"; do
                     mapfile -t resolved < <(dig +short +time=2 +tries=1 "@${ns}" "${host}" "${rrtype}" 2>/dev/null || true)
                     for ip in "${resolved[@]}"; do
-                        if [[ "${rrtype}" == A ]]; then
-                            [[ "${ip}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || continue
+                        if [[ ${rrtype} == A ]]; then
+                            [[ ${ip} =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || continue
                         else
-                            [[ "${ip}" == *:* && "${ip}" =~ ^[[:xdigit:].:]+$ ]] || continue
+                            [[ ${ip} == *:* && ${ip} =~ ^[[:xdigit:].:]+$ ]] || continue
                         fi
                         ips+=("${ip}")
                     done
@@ -92,10 +92,10 @@ _resolve_hostname() {
             done
             answer="${ips[*]}"
             # Do not cache a failed lookup; a later source may retry DNS.
-            [[ -z "${answer}" ]] || RESOLVED_HOSTS_CACHE[${host}]="${answer}"
+            [[ -z ${answer} ]] || RESOLVED_HOSTS_CACHE[${host}]="${answer}"
         fi
     fi
-    if [[ -n "${result_var}" ]]; then
+    if [[ -n ${result_var} ]]; then
         printf -v "${result_var}" '%s' "${answer}"
     else
         printf '%s\n' "${answer}"
@@ -114,21 +114,21 @@ parse_url_endpoint() {
     endpoint="${endpoint%%#*}"
     endpoint="${endpoint##*@}"
     default_port=80
-    [[ "${url}" == https://* ]] && default_port=443
+    [[ ${url} == https://* ]] && default_port=443
 
     URL_PARSE_HOST="${endpoint}"
     URL_PARSE_PORT="${default_port}"
 
-    if [[ "${endpoint}" == \[*\]* ]]; then
+    if [[ ${endpoint} == \[*\]* ]]; then
         URL_PARSE_HOST="${endpoint#\[}"
         URL_PARSE_HOST="${URL_PARSE_HOST%%]*}"
-        if [[ "${endpoint}" == *]:* ]]; then
+        if [[ ${endpoint} == *]:* ]]; then
             URL_PARSE_PORT="${endpoint##*:}"
         fi
         return 0
     fi
 
-    if [[ "${endpoint}" == *:* ]]; then
+    if [[ ${endpoint} == *:* ]]; then
         URL_PARSE_HOST="${endpoint%%:*}"
         URL_PARSE_PORT="${endpoint##*:}"
     fi
@@ -160,12 +160,12 @@ file_has_markup_header() {
     local line
     local checked=0
 
-    while IFS= read -r line || [[ -n "${line}" ]]; do
+    while IFS= read -r line || [[ -n ${line} ]]; do
         ((checked < 50)) || break
         line="${line,,}"
-        [[ -z "${line//[[:space:]]/}" ]] && continue
+        [[ -z ${line//[[:space:]]/} ]] && continue
         checked=$((checked + 1))
-        if [[ "${line}" == *'<!doctype'* || "${line}" == *'<?xml'* || "${line}" == *'<!--'* || "${line}" == *'<html'* || "${line}" == *'<head'* || "${line}" == *'<body'* ]]; then
+        if [[ ${line} == *'<!doctype'* || ${line} == *'<?xml'* || ${line} == *'<!--'* || ${line} == *'<html'* || ${line} == *'<head'* || ${line} == *'<body'* ]]; then
             return 0
         fi
     done <"${file}"

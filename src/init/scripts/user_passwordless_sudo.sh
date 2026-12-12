@@ -14,7 +14,7 @@ enablePasswordlessSudo() {
     local backup=""
     local candidate
 
-    [[ "${sudoers_dir}" == /* ]] || {
+    [[ ${sudoers_dir} == /* ]] || {
         printf 'enablePasswordlessSudo: sudoers directory must be absolute\n' >&2
         return 2
     }
@@ -24,13 +24,13 @@ enablePasswordlessSudo() {
         return 1
     }
     checkCommand visudo
-    [[ ! -L "${sudoers_file}" ]] || {
+    [[ ! -L ${sudoers_file} ]] || {
         printf 'Refusing symbolic-link sudoers target: %s\n' \
             "${sudoers_file}" >&2
         return 1
     }
 
-    if [[ ! -d "${sudoers_dir}" ]]; then
+    if [[ ! -d ${sudoers_dir} ]]; then
         install -d -o root -g root -m 0750 -- "${sudoers_dir}"
     fi
     candidate="$(mktemp -- "${sudoers_dir}/.linux-scripts-nopasswd.XXXXXX")"
@@ -43,7 +43,7 @@ enablePasswordlessSudo() {
         return 1
     fi
 
-    if [[ -e "${sudoers_file}" ]]; then
+    if [[ -e ${sudoers_file} ]]; then
         backup="$(mktemp -- "${sudoers_dir}/.linux-scripts-nopasswd-backup.XXXXXX")"
         if ! cp -a -- "${sudoers_file}" "${backup}"; then
             rm -f -- "${candidate}" "${backup}"
@@ -61,7 +61,7 @@ enablePasswordlessSudo() {
     fi
 
     if ! visudo -c; then
-        if [[ -n "${backup}" ]]; then
+        if [[ -n ${backup} ]]; then
             mv -f -- "${backup}" "${sudoers_file}"
         else
             rm -f -- "${sudoers_file}"

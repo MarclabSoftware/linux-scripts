@@ -7,7 +7,7 @@
 # formatting. See --help for the supported bootloaders and operating modes.
 set -Eeuo pipefail
 
-if [[ "${BASH_SOURCE[0]}" == "$0" && ("${1:-}" == --help || "${1:-}" == -h) ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" && (${1:-} == --help || ${1:-} == -h) ]]; then
     cat <<'HELP'
 Usage: sudo ./clone_disk.sh
 Interactive file-level clone: ext4 root, one FAT boot partition, Raspberry Pi
@@ -18,7 +18,7 @@ HELP
     exit 0
 fi
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]] && (($# != 0)); then
+if [[ ${BASH_SOURCE[0]} == "$0" ]] && (($# != 0)); then
     printf '%s\n' 'Unexpected arguments; see --help' >&2
     exit 2
 fi
@@ -116,7 +116,7 @@ log() {
 
 # Initialize log colors only when stderr is interactive
 setup_colors() {
-    if [[ -t 2 ]] && [[ -z "${NO_COLOR:-}" ]]; then
+    if [[ -t 2 ]] && [[ -z ${NO_COLOR:-} ]]; then
         GREEN='\033[0;32m'
         YELLOW='\033[1;33m'
         RED='\033[0;31m'
@@ -138,7 +138,7 @@ die() {
 
 # Verify script is run as root
 check_root() {
-    [[ "$EUID" -eq 0 ]] || die "This script must be run as root."
+    [[ $EUID -eq 0 ]] || die "This script must be run as root."
 }
 
 # Check for all required dependencies
@@ -172,9 +172,9 @@ detect_partition_table() {
     # We use || true to prevent pipefail from exiting if grep finds nothing
     # LC_ALL=C forces English output so grep "Partition Table" works on all locales
     label=$(LC_ALL=C parted -s "$disk" print 2>/dev/null | grep "Partition Table" | awk '{print $3}' || true)
-    if [[ "$label" == "gpt" ]]; then
+    if [[ $label == "gpt" ]]; then
         echo "gpt"
-    elif [[ "$label" == "msdos" ]]; then
+    elif [[ $label == "msdos" ]]; then
         echo "mbr"
     else
         echo "unknown"
@@ -188,7 +188,7 @@ get_partition_device() {
     local disk=$1
     local part_num=$2
     # NVMe and MMC drives use 'p' separator (e.g., mmcblk0p1)
-    if [[ "$disk" =~ nvme ]] || [[ "$disk" =~ mmcblk ]]; then
+    if [[ $disk =~ nvme ]] || [[ $disk =~ mmcblk ]]; then
         echo "${disk}p${part_num}"
     else
         echo "${disk}${part_num}"
@@ -214,7 +214,7 @@ get_parent_disk() {
     local device=$1
     local parent
     parent=$(lsblk -no PKNAME "$device" 2>/dev/null | awk 'NF { print $1; exit }' || true)
-    [[ -n "$parent" ]] && printf '/dev/%s\n' "$parent"
+    [[ -n $parent ]] && printf '/dev/%s\n' "$parent"
     return 0
 }
 
@@ -225,7 +225,7 @@ contains_value() {
     shift
     local value
     for value in "$@"; do
-        [[ "$value" == "$needle" ]] && return 0
+        [[ $value == "$needle" ]] && return 0
     done
     return 1
 }
@@ -249,11 +249,11 @@ describe_disk() {
     transport=$(lsblk -dn -o TRAN "$disk" 2>/dev/null | awk '{$1=$1; print}')
     removable=$(lsblk -dn -o RM "$disk" 2>/dev/null | awk '{$1=$1; print}')
 
-    [[ -n "$size" ]] || size="-"
-    [[ -n "$model" ]] || model="-"
-    [[ -n "$serial" ]] || serial="-"
-    [[ -n "$transport" ]] || transport="-"
-    [[ -n "$removable" ]] || removable="-"
+    [[ -n $size ]] || size="-"
+    [[ -n $model ]] || model="-"
+    [[ -n $serial ]] || serial="-"
+    [[ -n $transport ]] || transport="-"
+    [[ -n $removable ]] || removable="-"
 
     printf 'size=%s | model=%s | serial=%s | tran=%s | rm=%s' \
         "$size" "$model" "$serial" "$transport" "$removable"
@@ -313,7 +313,7 @@ get_source_swap_files() {
     # This helper returns errors explicitly to the enclosing decision.
     # shellcheck disable=SC2310
     paths=$(get_fstab_swap_files) || return
-    [[ -z "$paths" ]] || printf '%s\n' "$paths"
+    [[ -z $paths ]] || printf '%s\n' "$paths"
     if [[ -f /swapfile && $'\n'"$paths"$'\n' != *$'\n/swapfile\n'* ]]; then
         printf '/swapfile\n'
     fi
@@ -359,32 +359,32 @@ validate_supported_source_layout() {
     root_part=$(findmnt -n -o SOURCE /)
     SRC_ROOT_FS_TYPE=$(findmnt -n -o FSTYPE /)
 
-    if [[ "$root_part" == /dev/mapper/* ]]; then
+    if [[ $root_part == /dev/mapper/* ]]; then
         die "Unsupported layout: detected device-mapper root ($root_part). LVM/LUKS cloning is out of scope for this script."
     fi
 
     root_disk=$(get_parent_disk "$root_part")
-    [[ -n "$root_disk" ]] || die "Could not resolve the parent disk for root source $root_part."
+    [[ -n $root_disk ]] || die "Could not resolve the parent disk for root source $root_part."
     SRC_DEVICE="$root_disk"
 
-    [[ -b "$SRC_DEVICE" ]] || die "Detected source device $SRC_DEVICE is not a valid block disk."
-    [[ "$SRC_ROOT_FS_TYPE" == "ext4" ]] || die "Unsupported root filesystem: $SRC_ROOT_FS_TYPE. This script currently supports ext4 root only."
+    [[ -b $SRC_DEVICE ]] || die "Detected source device $SRC_DEVICE is not a valid block disk."
+    [[ $SRC_ROOT_FS_TYPE == "ext4" ]] || die "Unsupported root filesystem: $SRC_ROOT_FS_TYPE. This script currently supports ext4 root only."
 
     SRC_TABLE_TYPE=$(detect_partition_table "$SRC_DEVICE")
-    [[ "$SRC_TABLE_TYPE" != "unknown" ]] || die "Could not detect the partition table type for source disk $SRC_DEVICE."
+    [[ $SRC_TABLE_TYPE != "unknown" ]] || die "Could not detect the partition table type for source disk $SRC_DEVICE."
 
     detect_supported_boot_mount
     SRC_BOOT_FS_TYPE=$(findmnt -n -o FSTYPE "$BOOT_MOUNT")
-    [[ "$SRC_BOOT_FS_TYPE" == "vfat" ]] || die "Unsupported boot filesystem on $BOOT_MOUNT: $SRC_BOOT_FS_TYPE. This script currently supports vfat boot partitions only."
+    [[ $SRC_BOOT_FS_TYPE == "vfat" ]] || die "Unsupported boot filesystem on $BOOT_MOUNT: $SRC_BOOT_FS_TYPE. This script currently supports vfat boot partitions only."
 
     boot_source=$(findmnt -n -o SOURCE "$BOOT_MOUNT")
-    if [[ "$boot_source" == /dev/mapper/* ]]; then
+    if [[ $boot_source == /dev/mapper/* ]]; then
         die "Unsupported layout: detected device-mapper boot partition ($boot_source)."
     fi
 
     boot_disk=$(get_parent_disk "$boot_source")
-    [[ -n "$boot_disk" ]] || die "Could not resolve the parent disk for boot source $boot_source."
-    [[ "$boot_disk" == "$SRC_DEVICE" ]] || die "Unsupported layout: root is on $SRC_DEVICE but boot is on $boot_disk. This script supports one source disk only."
+    [[ -n $boot_disk ]] || die "Could not resolve the parent disk for boot source $boot_source."
+    [[ $boot_disk == "$SRC_DEVICE" ]] || die "Unsupported layout: root is on $SRC_DEVICE but boot is on $boot_disk. This script supports one source disk only."
 
     extra_mounts=$(findmnt -Rnr -o TARGET,FSTYPE / | awk -v boot_mount="$BOOT_MOUNT" '
         function ignored_mount(target, fstype) {
@@ -397,7 +397,7 @@ validate_supported_source_layout() {
         }
         ignored_mount($1, $2) == 0 { print $1 " (" $2 ")" }
     ' || true)
-    [[ -z "$extra_mounts" ]] || die "Unsupported layout: additional mounted filesystems under / would be skipped by rsync -x: $extra_mounts"
+    [[ -z $extra_mounts ]] || die "Unsupported layout: additional mounted filesystems under / would be skipped by rsync -x: $extra_mounts"
 
     if [[ -f "$BOOT_MOUNT/cmdline.txt" ]]; then
         SOURCE_BOOTLOADER="rpi-firmware"
@@ -442,7 +442,7 @@ ensure_disk_unmounted() {
         mount_path=${mount_paths[$longest_idx]}
         unset 'mount_paths[longest_idx]'
         mount_paths=("${mount_paths[@]}")
-        [[ -n "$mount_path" ]] || continue
+        [[ -n $mount_path ]] || continue
         log "WARN" "Unmounting existing destination mount: $mount_path"
         umount "$mount_path" || die "Failed to unmount destination path $mount_path"
     done
@@ -453,13 +453,13 @@ ensure_disk_unmounted() {
 validate_destination_disk() {
     local disk=$1
     local disk_type
-    if [[ ! -b "$disk" ]]; then
+    if [[ ! -b $disk ]]; then
         log "WARN" "Destination $disk is not a block device."
         return 1
     fi
 
     disk_type=$(lsblk -dn -o TYPE "$disk" 2>/dev/null | awk 'NF { print $1; exit }' || true)
-    if [[ "$disk_type" != "disk" ]]; then
+    if [[ $disk_type != "disk" ]]; then
         log "WARN" "Destination $disk is not a whole disk device."
         return 1
     fi
@@ -471,13 +471,13 @@ validate_destination_disk() {
 validate_incremental_target_layout() {
     local part1_fs part2_fs
 
-    [[ -b "$DST_PART1" && -b "$DST_PART2" ]] || die "Incremental update requires existing destination partitions $DST_PART1 and $DST_PART2."
+    [[ -b $DST_PART1 && -b $DST_PART2 ]] || die "Incremental update requires existing destination partitions $DST_PART1 and $DST_PART2."
 
     part1_fs=$(blkid -s TYPE -o value "$DST_PART1" 2>/dev/null || true)
     part2_fs=$(blkid -s TYPE -o value "$DST_PART2" 2>/dev/null || true)
 
-    [[ "$part1_fs" == "vfat" ]] || die "Incremental update requires $DST_PART1 to be vfat, found: ${part1_fs:-unknown}."
-    [[ "$part2_fs" == "ext4" ]] || die "Incremental update requires $DST_PART2 to be ext4, found: ${part2_fs:-unknown}."
+    [[ $part1_fs == "vfat" ]] || die "Incremental update requires $DST_PART1 to be vfat, found: ${part1_fs:-unknown}."
+    [[ $part2_fs == "ext4" ]] || die "Incremental update requires $DST_PART2 to be ext4, found: ${part2_fs:-unknown}."
 }
 
 # Run filesystem-specific checks and only continue for clean/corrected states.
@@ -487,16 +487,16 @@ fsck_destination_part() {
     local fs_type status
 
     fs_type=$(blkid -s TYPE -o value "$part" 2>/dev/null || true)
-    [[ -n "$fs_type" ]] || die "Could not detect filesystem type for $part."
+    [[ -n $fs_type ]] || die "Could not detect filesystem type for $part."
 
     status=0
-    if [[ "$fs_type" == "vfat" ]]; then
+    if [[ $fs_type == "vfat" ]]; then
         fsck.fat -a "$part" || status=$?
     else
         fsck -y "$part" || status=$?
     fi
 
-    if [[ "$fs_type" == "vfat" ]]; then
+    if [[ $fs_type == "vfat" ]]; then
         case "$status" in
             0) return 0 ;;
             1)
@@ -531,7 +531,7 @@ _patch_loader_entries() {
     local new_partuuid="$2"
     local restore_nullglob=false
 
-    [[ -d "$entries_dir" ]] || return 0
+    [[ -d $entries_dir ]] || return 0
 
     log "INFO" "Patching systemd-boot entries in $entries_dir..."
     shopt -q nullglob || {
@@ -545,7 +545,7 @@ _patch_loader_entries() {
             PATCHED_LOADER_ENTRIES=$((PATCHED_LOADER_ENTRIES + 1))
         fi
     done
-    [[ "$restore_nullglob" == true ]] && shopt -u nullglob
+    [[ $restore_nullglob == true ]] && shopt -u nullglob
     return 0
 }
 
@@ -562,7 +562,7 @@ _verify_loader_entries() {
     local label="${4:+ $4}"
     local restore_nullglob=false
 
-    [[ -d "$entries_dir" ]] || return 1
+    [[ -d $entries_dir ]] || return 1
 
     local found=false
     local failures=0
@@ -579,8 +579,8 @@ _verify_loader_entries() {
             ((failures += 1))
         fi
     done
-    [[ "$restore_nullglob" == true ]] && shopt -u nullglob
-    [[ "$found" == true ]] || return 1
+    [[ $restore_nullglob == true ]] && shopt -u nullglob
+    [[ $found == true ]] || return 1
     ((failures == 0))
 }
 
@@ -669,24 +669,24 @@ safe_unmount() {
 cleanup() {
     local saved_exit_code=$?
     local idx unmount_failed=0
-    if [[ -n "$DST_MOUNT_ROOT" ]]; then
+    if [[ -n $DST_MOUNT_ROOT ]]; then
         log "INFO" "Cleaning up..."
         # Optimize SSD before unmounting (only if DST_PART2 was set)
-        if [[ -n "$DST_PART2" ]] && mountpoint -q "$DST_MOUNT_ROOT" 2>/dev/null; then
+        if [[ -n $DST_PART2 ]] && mountpoint -q "$DST_MOUNT_ROOT" 2>/dev/null; then
             # Check if device supports discard (TRIM) to avoid errors/hangs
             local discard_max
             discard_max=$(lsblk -n -o DISC-MAX "$DST_PART2" 2>/dev/null || echo "0B")
             # Trim whitespace using read (avoids subshell + xargs fork)
             read -r discard_max <<<"$discard_max"
 
-            if [[ "$discard_max" != "0B" ]] && [[ "$discard_max" != "0" ]]; then
+            if [[ $discard_max != "0B" ]] && [[ $discard_max != "0" ]]; then
                 log "INFO" "Running fstrim on destination..."
                 local trim_out
                 if trim_out=$(fstrim -v "$DST_MOUNT_ROOT" 2>&1); then
                     log "INFO" "fstrim root: $trim_out"
                 fi
                 # Also trim the boot partition if it is still mounted.
-                if [[ -n "$BOOT_MOUNT" ]] && mountpoint -q "$DST_MOUNT_ROOT$BOOT_MOUNT" 2>/dev/null; then
+                if [[ -n $BOOT_MOUNT ]] && mountpoint -q "$DST_MOUNT_ROOT$BOOT_MOUNT" 2>/dev/null; then
                     if trim_out=$(fstrim -v "$DST_MOUNT_ROOT$BOOT_MOUNT" 2>&1); then
                         log "INFO" "fstrim boot: $trim_out"
                     fi
@@ -707,7 +707,7 @@ cleanup() {
         if ((unmount_failed != 0)) || findmnt -R "$DST_MOUNT_ROOT" >/dev/null 2>&1; then
             log "WARN" "Temporary mount root still contains mounted filesystems; leaving $DST_MOUNT_ROOT in place."
             ((saved_exit_code != 0)) || saved_exit_code=1
-        elif [[ -d "$DST_MOUNT_ROOT" ]]; then
+        elif [[ -d $DST_MOUNT_ROOT ]]; then
             rmdir -- "$DST_MOUNT_ROOT" || {
                 log "WARN" "Failed to remove temporary mount root $DST_MOUNT_ROOT."
                 ((saved_exit_code != 0)) || saved_exit_code=1
@@ -754,7 +754,7 @@ select_disks() {
     for idx in "${!AVAILABLE_DISKS[@]}"; do
         disk="${AVAILABLE_DISKS[$idx]}"
         marker=""
-        [[ "$disk" == "$SRC_DEVICE" ]] && marker=" [SOURCE]"
+        [[ $disk == "$SRC_DEVICE" ]] && marker=" [SOURCE]"
         disk_desc=$(describe_disk "$disk")
         printf '  [%d] %s %s%s\n' "$((idx + 1))" "$disk" "$disk_desc" "$marker"
     done
@@ -766,7 +766,7 @@ select_disks() {
         printf '\nSelect DESTINATION disk by number or exact path (e.g. 2 or /dev/sdb): '
         read -r selection
 
-        if [[ "$selection" =~ ^[0-9]+$ ]]; then
+        if [[ $selection =~ ^[0-9]+$ ]]; then
             local choice_index=$((selection - 1))
             if ((choice_index < 0 || choice_index >= ${#AVAILABLE_DISKS[@]})); then
                 log "WARN" "Invalid selection index: $selection"
@@ -790,7 +790,7 @@ select_disks() {
             continue
         fi
 
-        if [[ "$SRC_DEVICE" == "$DST_DEVICE" ]]; then
+        if [[ $SRC_DEVICE == "$DST_DEVICE" ]]; then
             log "WARN" "Source and destination cannot be the same device."
             continue
         fi
@@ -822,7 +822,7 @@ perform_full_backup() {
     wipefs -a "$DST_DEVICE" >/dev/null 2>&1 || true
 
     log "INFO" "Creating partition table..."
-    if [[ "$SRC_TABLE_TYPE" == "gpt" ]]; then
+    if [[ $SRC_TABLE_TYPE == "gpt" ]]; then
         # x86/UEFI: GPT with 1024 MiB ESP + root. All operations in one invocation
         # to avoid leaving the disk in a partially-partitioned state between calls.
         parted -s -a optimal "$DST_DEVICE" \
@@ -846,7 +846,7 @@ perform_full_backup() {
 
     # Wait for partition nodes to appear (defensive)
     local timeout=20
-    while [[ ! -b "$DST_PART1" || ! -b "$DST_PART2" ]]; do
+    while [[ ! -b $DST_PART1 || ! -b $DST_PART2 ]]; do
         if ((timeout-- == 0)); then
             die "Timed out waiting for partition devices $DST_PART1 / $DST_PART2 to appear."
         fi
@@ -951,8 +951,8 @@ mount_destination() {
         log "WARN" "Mountpoint $DST_MOUNT_ROOT$BOOT_MOUNT is not empty. Cleaning..."
         rm -rf -- "${boot_mount_contents[@]}"
     fi
-    [[ "$restore_dotglob" == true ]] && shopt -u dotglob
-    [[ "$restore_nullglob" == true ]] && shopt -u nullglob
+    [[ $restore_dotglob == true ]] && shopt -u dotglob
+    [[ $restore_nullglob == true ]] && shopt -u nullglob
 
     mount "$DST_PART1" "$DST_MOUNT_ROOT$BOOT_MOUNT"
     MOUNTED_BY_SCRIPT+=("$DST_MOUNT_ROOT$BOOT_MOUNT")
@@ -987,13 +987,13 @@ sync_data() {
     # shellcheck disable=SC2310
     swap_paths=$(get_source_swap_files) || die "Failed to list source swap files"
     while IFS= read -r swapfile; do
-        [[ -n "$swapfile" ]] || continue
+        [[ -n $swapfile ]] || continue
         rsync_args+=(--filter="protect ${swapfile}" --exclude="$swapfile")
     done <<<"$swap_paths"
 
     # Dynamic exclude for boot partition (prevents error 23 on FAT32)
     # We exclude the mountpoint itself so rsync doesn't try to set permissions on it
-    if [[ -n "$BOOT_MOUNT" ]]; then
+    if [[ -n $BOOT_MOUNT ]]; then
         rsync_args+=(--filter="protect ${BOOT_MOUNT}")
         rsync_args+=(--filter="protect ${BOOT_MOUNT}/***")
         rsync_args+=(--exclude="${BOOT_MOUNT}")
@@ -1002,7 +1002,7 @@ sync_data() {
     # 3. General excludes
     for excl in "${EXCLUDES[@]}"; do
         # Skip the ones we handled manually above to avoid conflicts
-        if [[ "$excl" == "/var/log/*" ]] || [[ "$excl" == "/var/cache/*" ]] || [[ "$excl" == "/var/tmp/*" ]] || [[ "$excl" == "/tmp/*" ]]; then
+        if [[ $excl == "/var/log/*" ]] || [[ $excl == "/var/cache/*" ]] || [[ $excl == "/var/tmp/*" ]] || [[ $excl == "/tmp/*" ]]; then
             continue
         fi
         rsync_args+=(--exclude="$excl")
@@ -1079,7 +1079,7 @@ update_destination_config() {
     local boot_mount_clean="${BOOT_MOUNT%/}"
 
     # 1. Update fstab
-    if [[ -f "$dst_fstab" ]]; then
+    if [[ -f $dst_fstab ]]; then
         log "INFO" "Patching $dst_fstab..."
 
         local tmp_fstab
@@ -1128,7 +1128,7 @@ update_destination_config() {
 
     # 2. Update cmdline.txt (RPi only)
     # The RPi bootloader uses this file to know which partition to mount as root.
-    if [[ -f "$dst_cmdline" ]]; then
+    if [[ -f $dst_cmdline ]]; then
         log "INFO" "Patching $dst_cmdline..."
         # Replace any existing root= parameter with the new PARTUUID
         sed -E -i "s/root=[^[:space:]]+/root=PARTUUID=$new_root_partuuid/g" "$dst_cmdline"
@@ -1137,13 +1137,13 @@ update_destination_config() {
     # 3. Update systemd-boot entries (x86/Arch specific)
     # systemd-boot uses config files in loader/entries/*.conf which specify the root partition.
     # Try primary path first, then fallback (loader sometimes in /boot/loader even if EFI is /boot/efi)
-    if [[ "$SOURCE_BOOTLOADER" == "systemd-boot" ]]; then
+    if [[ $SOURCE_BOOTLOADER == "systemd-boot" ]]; then
         local loader_entries_dir="$DST_MOUNT_ROOT$BOOT_MOUNT/loader/entries"
         local alt_loader_dir="$DST_MOUNT_ROOT/boot/loader/entries"
 
         PATCHED_LOADER_ENTRIES=0
         _patch_loader_entries "$loader_entries_dir" "$new_root_partuuid"
-        if [[ "$alt_loader_dir" != "$loader_entries_dir" ]]; then
+        if [[ $alt_loader_dir != "$loader_entries_dir" ]]; then
             _patch_loader_entries "$alt_loader_dir" "$new_root_partuuid"
         fi
 
@@ -1189,10 +1189,10 @@ recreate_swap() {
     # This helper returns errors explicitly to the enclosing decision.
     # shellcheck disable=SC2310
     swap_paths=$(get_source_swap_files) || die "Failed to list source swap files"
-    [[ -z "$swap_paths" ]] || mapfile -t swapfiles <<<"$swap_paths"
+    [[ -z $swap_paths ]] || mapfile -t swapfiles <<<"$swap_paths"
 
     for swapfile in "${swapfiles[@]}"; do
-        if [[ ! -f "$swapfile" ]]; then
+        if [[ ! -f $swapfile ]]; then
             log "WARN" "Swap file $swapfile is listed in /etc/fstab but does not exist on source. Skipping."
             continue
         fi
@@ -1206,7 +1206,7 @@ recreate_swap() {
         if [[ -f "$DST_MOUNT_ROOT$swapfile" && ! -L "$DST_MOUNT_ROOT$swapfile" ]]; then
             existing_size=$(stat -c %s "$DST_MOUNT_ROOT$swapfile")
             existing_type=$(blkid -p -s TYPE -o value "$DST_MOUNT_ROOT$swapfile" 2>/dev/null || true)
-            if [[ "$existing_size" == "$swap_size" && "$existing_type" == swap ]]; then
+            if [[ $existing_size == "$swap_size" && $existing_type == swap ]]; then
                 chmod 600 "$DST_MOUNT_ROOT$swapfile"
                 log "INFO" "Keeping valid destination swapfile $swapfile ($swap_size_human)."
                 continue
@@ -1229,7 +1229,7 @@ recreate_swap() {
                 rm -f "$DST_MOUNT_ROOT$swapfile"
             fi
         fi
-        if [[ "$alloc_ok" == false ]]; then
+        if [[ $alloc_ok == false ]]; then
             local swap_mb=$(((swap_size + 1048575) / 1048576))
             if dd if=/dev/zero of="$DST_MOUNT_ROOT$swapfile" bs=1M count="$swap_mb"; then
                 alloc_ok=true
@@ -1237,7 +1237,7 @@ recreate_swap() {
             fi
         fi
 
-        if [[ "$alloc_ok" == true ]]; then
+        if [[ $alloc_ok == true ]]; then
             chmod 600 "$DST_MOUNT_ROOT$swapfile"
             mkswap "$DST_MOUNT_ROOT$swapfile" >/dev/null
             log "INFO" "Swapfile $swapfile recreated successfully ($swap_size_human)."
@@ -1260,7 +1260,7 @@ verify_backup() {
 
     local failures=0
     local expected_root_ref expected_boot_ref
-    if [[ "$SRC_TABLE_TYPE" == "gpt" ]]; then
+    if [[ $SRC_TABLE_TYPE == "gpt" ]]; then
         expected_root_ref="UUID=$root_uuid"
         expected_boot_ref="UUID=$boot_uuid"
     else
@@ -1296,10 +1296,10 @@ verify_backup() {
 
     # Check cmdline.txt (RPi); path is boot-mount-relative, same as update_destination_config.
     local dst_cmdline="$DST_MOUNT_ROOT$BOOT_MOUNT/cmdline.txt"
-    if [[ "$SOURCE_BOOTLOADER" == "rpi-firmware" && ! -f "$dst_cmdline" ]]; then
+    if [[ $SOURCE_BOOTLOADER == "rpi-firmware" && ! -f $dst_cmdline ]]; then
         log "ERROR" "[FAIL] cmdline.txt is required for Raspberry Pi firmware boot but is missing."
         ((failures += 1))
-    elif [[ -f "$dst_cmdline" ]]; then
+    elif [[ -f $dst_cmdline ]]; then
         if grep -qF "$root_partuuid" "$dst_cmdline"; then
             log "INFO" "[PASS] cmdline.txt updated with new root PARTUUID."
         else
@@ -1311,12 +1311,12 @@ verify_backup() {
     # Check systemd-boot entries (primary path, then fallback).
     local loader_entries_dir="$DST_MOUNT_ROOT$BOOT_MOUNT/loader/entries"
     local alt_loader_dir="$DST_MOUNT_ROOT/boot/loader/entries"
-    if [[ "$SOURCE_BOOTLOADER" == "systemd-boot" ]]; then
+    if [[ $SOURCE_BOOTLOADER == "systemd-boot" ]]; then
         local primary_verify_status fallback_verify_status
         primary_verify_status=0
         # shellcheck disable=SC2310
         _verify_loader_entries "$loader_entries_dir" "$root_uuid" "$root_partuuid" "" || primary_verify_status=$?
-        if ((primary_verify_status != 0)) && [[ "$alt_loader_dir" != "$loader_entries_dir" ]]; then
+        if ((primary_verify_status != 0)) && [[ $alt_loader_dir != "$loader_entries_dir" ]]; then
             fallback_verify_status=0
             # shellcheck disable=SC2310
             _verify_loader_entries "$alt_loader_dir" "$root_uuid" "$root_partuuid" "(fallback)" || fallback_verify_status=$?
@@ -1363,7 +1363,7 @@ main() {
     # Detect whether the destination already contains a cloneable system by
     # probing for a valid fstab on its second partition.
     local is_backup=false
-    if [[ -b "$DST_PART1" ]] && [[ -b "$DST_PART2" ]]; then
+    if [[ -b $DST_PART1 ]] && [[ -b $DST_PART2 ]]; then
         local tmp_check
         local tmp_check_mounted=false
         tmp_check=$(mktemp -d)
@@ -1371,13 +1371,13 @@ main() {
             tmp_check_mounted=true
             [[ -f "$tmp_check/etc/fstab" ]] && is_backup=true
         fi
-        if [[ "$tmp_check_mounted" == true ]]; then
+        if [[ $tmp_check_mounted == true ]]; then
             umount "$tmp_check"
         fi
         rm -rf "$tmp_check"
     fi
 
-    if [[ "$is_backup" == true ]]; then
+    if [[ $is_backup == true ]]; then
         log "INFO" "Destination appears to contain an existing system/backup."
         read -p "Perform INCREMENTAL update? (y/n - 'n' triggers FULL wipe): " -r
         if [[ $REPLY =~ ^[Yy]$ ]]; then
@@ -1390,7 +1390,7 @@ main() {
     read -p "Perform FULL BACKUP (Wipe & Clone)? (yes/no): " -r
     if [[ $REPLY =~ ^yes$ ]]; then
         read -r -p "Type the full destination path to confirm destructive wipe ($DST_DEVICE): " confirmation
-        [[ "$confirmation" == "$DST_DEVICE" ]] || die "Confirmation mismatch. Refusing to wipe $DST_DEVICE."
+        [[ $confirmation == "$DST_DEVICE" ]] || die "Confirmation mismatch. Refusing to wipe $DST_DEVICE."
         warn_live_backup_consistency
         perform_full_backup
     else
@@ -1399,6 +1399,6 @@ main() {
     fi
 }
 
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     main "$@"
 fi

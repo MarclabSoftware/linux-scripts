@@ -45,19 +45,19 @@ readonly config_file
 limitJournal "${config_dir}" >/dev/null
 [[ "$(<"${config_file}")" == $'[Journal]\nSystemMaxUse=250M\nSystemMaxFileSize=50M' ]]
 config_mode="$(stat -c '%a' -- "${config_file}")"
-[[ "${config_mode}" == 644 ]]
+[[ ${config_mode} == 644 ]]
 grep -qxF 'reload-or-restart systemd-journald.service' "${systemctl_log}"
 
 # An unchanged drop-in must not reload or restart journald again.
 : >"${systemctl_log}"
 limitJournal "${config_dir}" >/dev/null
-[[ ! -s "${systemctl_log}" ]]
+[[ ! -s ${systemctl_log} ]]
 
 # Removing the legacy file is a configuration change and must reload journald.
 legacy_file="${config_dir}/size.conf"
 printf '[Journal]\nSystemMaxUse=1G\n' >"${legacy_file}"
 limitJournal "${config_dir}" >/dev/null
-[[ ! -e "${legacy_file}" ]]
+[[ ! -e ${legacy_file} ]]
 grep -qxF 'reload-or-restart systemd-journald.service' "${systemctl_log}"
 
 printf 'init journal-limit tests passed\n'

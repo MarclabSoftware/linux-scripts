@@ -15,7 +15,7 @@ readonly REPO_ROOT
 
 declare -a targets=()
 parseRfkillTargets "wlan, bluetooth,2" targets
-[[ "${targets[*]}" == "wlan bluetooth 2" ]]
+[[ ${targets[*]} == "wlan bluetooth 2" ]]
 
 for invalid_targets in "" "wlan0" "wlan, ,bluetooth" "-1"; do
     set +e

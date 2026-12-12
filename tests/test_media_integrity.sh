@@ -50,8 +50,8 @@ assert_streams() {
     languages="$(ffprobe -v error -select_streams a -show_entries stream_tags=language -of default=nw=1:nk=1 "$1")"
     title="$(ffprobe -v error -show_entries format_tags=title -of default=nw=1:nk=1 "$1")"
     chapter="$(ffprobe -v error -show_entries chapter_tags=title -of default=nw=1:nk=1 "$1")"
-    [[ "${audio_count}" == 2 && "${subtitle_count}" == 1 ]]
-    [[ "${languages}" == $'ita\neng' && "${title}" == 'Retained title' && "${chapter}" == 'Retained chapter' ]]
+    [[ ${audio_count} == 2 && ${subtitle_count} == 1 ]]
+    [[ ${languages} == $'ita\neng' && ${title} == 'Retained title' && ${chapter} == 'Retained chapter' ]]
 }
 
 "${MEDIA_DIR}/convert_to_mp4.sh" "${TEST_TMP}/convert" >/dev/null 2>&1
@@ -59,7 +59,7 @@ assert_streams "${TEST_TMP}/convert/multiple.mp4"
 "${MEDIA_DIR}/standardize_mp4.sh" "${TEST_TMP}/standardize" >/dev/null 2>&1
 assert_streams "${TEST_TMP}/standardize/multiple.mp4"
 mode="$(stat -c %a -- "${TEST_TMP}/standardize/multiple.mp4")"
-[[ "${mode}" == 640 ]]
+[[ ${mode} == 640 ]]
 
 # Legacy video and non-MP4 audio exercise the transcoding path too.
 ffmpeg -nostdin -hide_banner -v error \
@@ -69,7 +69,7 @@ ffmpeg -nostdin -hide_banner -v error \
     "${TEST_TMP}/legacy/sample.avi"
 "${MEDIA_DIR}/convert_to_mp4.sh" "${TEST_TMP}/legacy" >/dev/null 2>&1
 codec="$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "${TEST_TMP}/legacy/sample.mp4")"
-[[ "${codec}" == h264 ]]
+[[ ${codec} == h264 ]]
 
 cat >"${TEST_TMP}/bin/mv" <<'EOF'
 #!/usr/bin/env bash
@@ -103,7 +103,7 @@ for MEDIA_TEST_FAILURE in touch mv; do
         exit 1
     fi
     after="$(sha256sum "${failure_dir}/multiple.mp4")"
-    [[ "${after}" == "${before}" ]]
+    [[ ${after} == "${before}" ]]
     if grep -Fq '[INFO] Updated ' "${TEST_TMP}/output"; then
         printf 'failed publication reported success\n' >&2
         exit 1
@@ -145,7 +145,7 @@ if grep -Fq '[INFO] Repaired ' "${TEST_TMP}/output"; then
     exit 1
 fi
 leftover="$(find "${TEST_TMP}" -type d -name '.media-output.*' -print -quit)"
-[[ -z "${leftover}" ]]
+[[ -z ${leftover} ]]
 
 printf 'Media integrity tests passed\n'
 
@@ -165,11 +165,11 @@ if "${MEDIA_DIR}/convert_to_mp4.sh" "${TEST_TMP}/bad-header" >"${TEST_TMP}/bad-h
 fi
 [[ ! -e "${TEST_TMP}/bad-header/sample.mp4" ]]
 after="$(sha256sum "${TEST_TMP}/bad-header/sample.avi")"
-[[ "${after}" == "${before}" ]]
+[[ ${after} == "${before}" ]]
 grep -qF 'AVI container not recognized' "${TEST_TMP}/bad-header.log"
 "${MEDIA_DIR}/convert_to_mp4.sh" "${TEST_TMP}/valid-header" >/dev/null 2>&1
 fps="$(ffprobe -v error -select_streams v:0 -show_entries stream=avg_frame_rate -of csv=p=0 "${TEST_TMP}/valid-header/sample.mp4")"
-[[ "${fps}" == 15/1 ]]
+[[ ${fps} == 15/1 ]]
 
 # Keep a valid MP4 index but replace its coded samples with corrupt bytes.
 cp -- "${TEST_TMP}/standardize/multiple.mp4" "${TEST_TMP}/corrupt-packets.mp4"

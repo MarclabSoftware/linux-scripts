@@ -60,7 +60,7 @@ rsync() {
     local -a args=("$@")
     local source_index=$(($# - 2))
     # Keep all production filters and options; redirect only the source root.
-    if [[ "${args[source_index]}" == / ]]; then
+    if [[ ${args[source_index]} == / ]]; then
         args[source_index]="${TEST_TMP}/root-source/"
     else
         args[source_index]="${TEST_TMP}/boot-source/"
@@ -71,7 +71,7 @@ rsync() {
 before="$(sha256sum "${swap_destination}")"
 perform_incremental_update >/dev/null 2>&1
 after="$(sha256sum "${swap_destination}")"
-[[ "${before}" == "${after}" ]]
+[[ ${before} == "${after}" ]]
 grep -qxF 'ordinary data' "${DST_MOUNT_ROOT}/data"
 
 # A changed source size recreates a valid destination swap file during incrementals.
@@ -79,11 +79,11 @@ truncate -s 2M -- "${swap_source}"
 perform_incremental_update >/dev/null 2>&1
 size="$(stat -c %s "${swap_destination}")"
 type="$(blkid -p -s TYPE -o value "${swap_destination}")"
-[[ "${size}" == 2097152 && "${type}" == swap ]]
+[[ ${size} == 2097152 && ${type} == swap ]]
 rm -- "${swap_destination}"
 recreate_swap >/dev/null 2>&1
 type="$(blkid -p -s TYPE -o value "${swap_destination}")"
-[[ "${type}" == swap ]]
+[[ ${type} == swap ]]
 
 # A busy filesystem remains visible and makes cleanup fail.
 DST_PART2=""
@@ -105,7 +105,7 @@ if cleanup >"${TEST_TMP}/cleanup.output" 2>&1; then
 fi
 grep -qxF keep "${DST_MOUNT_ROOT}/sentinel"
 attempts="$(wc -l <"${TEST_TMP}/unmount.calls")"
-[[ "${attempts}" == 3 ]]
+[[ ${attempts} == 3 ]]
 if grep -Eq -- '(^|[[:space:]])-[lf]([[:space:]]|$)' "${TEST_TMP}/unmount.calls"; then
     printf 'unsafe clone detach attempted\n' >&2
     exit 1

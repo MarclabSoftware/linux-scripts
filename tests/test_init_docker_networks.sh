@@ -25,22 +25,22 @@ network_driver=""
 docker() {
     local format="" name=""
 
-    if [[ "$1" == info ]]; then
+    if [[ $1 == info ]]; then
         printf '29.0.0\n'
         return 0
     fi
-    [[ "$1" == network ]] || return 2
+    [[ $1 == network ]] || return 2
 
     case "$2" in
         inspect)
-            if [[ "${3:-}" == --format ]]; then
+            if [[ ${3:-} == --format ]]; then
                 format="$4"
                 name="$6"
             else
                 name="$3"
             fi
-            [[ "${network_exists}" == true &&
-                "${name}" == "${CONFIG_DOCKER_NETWORK_CUSTOM_BRIDGE_NAME}" ]] ||
+            [[ ${network_exists} == true &&
+                ${name} == "${CONFIG_DOCKER_NETWORK_CUSTOM_BRIDGE_NAME}" ]] ||
                 return 1
             case "${format}" in
                 '') ;;
@@ -63,7 +63,7 @@ grep -Fx 'network create --driver bridge -- bridge_test' \
 createCustomDockerBridgeNetwork >/dev/null
 create_count="$(grep -cFx 'network create --driver bridge -- bridge_test' \
     "${docker_log}")"
-[[ "${create_count}" == 1 ]]
+[[ ${create_count} == 1 ]]
 
 network_driver="overlay"
 expect_failure createCustomDockerBridgeNetwork

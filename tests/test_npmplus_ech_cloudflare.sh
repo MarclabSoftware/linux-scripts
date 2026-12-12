@@ -247,7 +247,7 @@ for mode in unverifiable-patch unexpected-value; do
         exit 1
     fi
     marker="${ech_dir}/.npmplus_ech_cloudflare.pending"
-    [[ -f "${marker}" ]]
+    [[ -f ${marker} ]]
     old_key="$(jq -r .previous_key_file "${marker}")"
     new_key="$(jq -r .new_key_file "${marker}")"
     old_ids="$(jq -r .previous_ids_file "${marker}")"
@@ -265,7 +265,7 @@ for mode in unverifiable-patch unexpected-value; do
         exit 1
     fi
     after="$(cat "${EVENT_LOG}")"
-    [[ "${before}" == "${after}" ]]
+    [[ ${before} == "${after}" ]]
     grep -Fq 'earlier publication needs recovery' "${TEST_TMP}/blocked.output"
 done
 

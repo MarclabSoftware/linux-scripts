@@ -15,7 +15,7 @@ for command_name in docker sudo; do
     command_file="${fake_bin}/${command_name}"
     {
         printf '%s\n' '#!/usr/bin/env bash'
-        if [[ "${command_name}" == sudo ]]; then
+        if [[ ${command_name} == sudo ]]; then
             printf 'printf "%%s\\n" "$*" >>"%s"\n' "${sudo_log}"
         else
             printf '%s\n' 'exit 0'

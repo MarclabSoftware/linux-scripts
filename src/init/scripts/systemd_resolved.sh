@@ -10,12 +10,12 @@ validateSystemdResolvedConfiguration() {
     local variable value
 
     for variable in CONFIG_RESOLVED_DNS CONFIG_RESOLVED_FALLBACK_DNS; do
-        [[ -v "${variable}" ]] || {
+        [[ -v ${variable} ]] || {
             printf 'Missing %s configuration\n' "${variable}" >&2
             return 1
         }
         value="${!variable}"
-        [[ "${value}" != *[$'\r\n']* ]] || {
+        [[ ${value} != *[$'\r\n']* ]] || {
             printf '%s must be a single line\n' "${variable}" >&2
             return 1
         }
@@ -54,7 +54,7 @@ validateSystemdResolvedConfiguration() {
     case "${CONFIG_RESOLVED_RESOLV_CONF_MODE:-}" in
         uplink) ;;
         stub)
-            [[ "${CONFIG_RESOLVED_STUB_LISTENER}" != no ]] || {
+            [[ ${CONFIG_RESOLVED_STUB_LISTENER} != no ]] || {
                 printf 'stub resolv.conf mode requires an enabled DNS stub listener\n' >&2
                 return 1
             }
@@ -92,7 +92,7 @@ resolvedManagerProperty() {
         /org/freedesktop/resolve1 \
         org.freedesktop.resolve1.Manager \
         "${property}")" || return
-    [[ "${output}" =~ ^s\ \"([^\"]*)\"$ ]] || {
+    [[ ${output} =~ ^s\ \"([^\"]*)\"$ ]] || {
         printf 'Unexpected systemd-resolved D-Bus value for %s: %s\n' \
             "${property}" "${output}" >&2
         return 1
@@ -106,7 +106,7 @@ assertResolvedManagerProperty() {
     local actual
 
     actual="$(resolvedManagerProperty "${property}")" || return
-    [[ "${actual}" == "${expected}" ]] || {
+    [[ ${actual} == "${expected}" ]] || {
         printf 'Effective systemd-resolved property %s is %q, expected %q\n' \
             "${property}" "${actual}" "${expected}" >&2
         return 1
@@ -120,13 +120,13 @@ validateEffectiveSystemdResolved() {
 
     systemctl is-active --quiet systemd-resolved.service || return
     resolvectl status >/dev/null || return
-    [[ -L "${resolv_conf}" ]] || {
+    [[ -L ${resolv_conf} ]] || {
         printf '%s is not a symbolic link\n' "${resolv_conf}" >&2
         return 1
     }
     canonical_target="$(readlink -f -- "${resolv_conf}")" || return
     canonical_expected="$(readlink -f -- "${desired_resolv_conf}")" || return
-    [[ "${canonical_target}" == "${canonical_expected}" ]] || {
+    [[ ${canonical_target} == "${canonical_expected}" ]] || {
         printf '%s points to %s, expected %s\n' \
             "${resolv_conf}" "${canonical_target}" \
             "${canonical_expected}" >&2
@@ -154,23 +154,23 @@ restoreSystemdResolvedFiles() {
     local resolv_conf_existed="$6"
     local failed=false
 
-    if [[ "${config_existed}" == true ]]; then
+    if [[ ${config_existed} == true ]]; then
         mv -f -- "${config_backup}" "${target_config}" || failed=true
     else
         rm -f -- "${target_config}" || failed=true
     fi
     rm -f -- "${resolv_conf}" || failed=true
-    if [[ "${resolv_conf_existed}" == true ]]; then
+    if [[ ${resolv_conf_existed} == true ]]; then
         mv -- "${resolv_conf_backup}" "${resolv_conf}" || failed=true
     fi
-    [[ "${failed}" == false ]]
+    [[ ${failed} == false ]]
 }
 
 cleanupSystemdResolvedTransaction() {
     local transaction_dir="$1"
     local resolv_conf_dir="$2"
 
-    [[ "${transaction_dir}" == "${resolv_conf_dir}"/.linux-scripts-resolved.* ]] || {
+    [[ ${transaction_dir} == "${resolv_conf_dir}"/.linux-scripts-resolved.* ]] || {
         printf 'Refusing unsafe resolver transaction cleanup: %s\n' \
             "${transaction_dir}" >&2
         return 1
@@ -193,17 +193,17 @@ configureSystemdResolved() {
     checkCommand busctl || return
     checkCommand resolvectl || return
     checkCommand systemctl || return
-    [[ "${drop_in_dir}" == /* && "${resolv_conf}" == /* &&
-        "${runtime_dir}" == /* ]] || {
+    [[ ${drop_in_dir} == /* && ${resolv_conf} == /* &&
+        ${runtime_dir} == /* ]] || {
         printf 'systemd-resolved paths must be absolute\n' >&2
         return 1
     }
-    [[ ! -L "${drop_in_dir}" && ! -L "${target_config}" ]] || {
+    [[ ! -L ${drop_in_dir} && ! -L ${target_config} ]] || {
         printf 'Symbolic-link resolver drop-in path rejected: %s\n' \
             "${target_config}" >&2
         return 1
     }
-    [[ ! -d "${resolv_conf}" ]] || {
+    [[ ! -d ${resolv_conf} ]] || {
         printf 'resolv.conf path is a directory: %s\n' "${resolv_conf}" >&2
         return 1
     }
@@ -218,13 +218,13 @@ configureSystemdResolved() {
     esac
 
     systemctl enable --now systemd-resolved.service || return
-    [[ -e "${desired_resolv_conf}" ]] || {
+    [[ -e ${desired_resolv_conf} ]] || {
         printf 'systemd-resolved managed file is missing: %s\n' \
             "${desired_resolv_conf}" >&2
         return 1
     }
 
-    [[ -n "${resolv_conf_dir}" ]] || resolv_conf_dir="/"
+    [[ -n ${resolv_conf_dir} ]] || resolv_conf_dir="/"
     transaction_dir="$(mktemp -d -- \
         "${resolv_conf_dir}/.linux-scripts-resolved.XXXXXX")" || return
     candidate="${transaction_dir}/resolved.conf"
@@ -249,7 +249,7 @@ configureSystemdResolved() {
         printf 'systemd-resolved policy already effective; no reload needed\n'
         return 0
     fi
-    if [[ -e "${target_config}" ]]; then
+    if [[ -e ${target_config} ]]; then
         config_existed=true
         if ! cp -a -- "${target_config}" "${config_backup}"; then
             cleanupSystemdResolvedTransaction "${transaction_dir}" \
@@ -257,7 +257,7 @@ configureSystemdResolved() {
             return 1
         fi
     fi
-    if [[ -e "${resolv_conf}" || -L "${resolv_conf}" ]]; then
+    if [[ -e ${resolv_conf} || -L ${resolv_conf} ]]; then
         resolv_conf_existed=true
         if ! cp -a -- "${resolv_conf}" "${resolv_conf_backup}"; then
             cleanupSystemdResolvedTransaction "${transaction_dir}" \

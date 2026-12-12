@@ -74,7 +74,7 @@ declare -a MISSING_EXPECTED_FILES=()
 # Cleans up temporary resources, primarily the temp directory.
 # This function is called automatically on script EXIT.
 cleanup() {
-    if [[ -n "${TEMP_DIR}" && -d "${TEMP_DIR}" ]]; then
+    if [[ -n ${TEMP_DIR} && -d ${TEMP_DIR} ]]; then
         rm -rf -- "${TEMP_DIR}"
     fi
 }
@@ -118,13 +118,13 @@ parse_arguments() {
     shift "$((OPTIND - 1))"
     (($# == 0)) || die "unexpected positional arguments; see --help"
 
-    [[ "${ALLOW_ROOT_DIR}" == /* ]] ||
+    [[ ${ALLOW_ROOT_DIR} == /* ]] ||
         die "GEOIP_ALLOW_ROOT_DIR / -o must be an absolute path"
     ALLOW_DIR_V4="${ALLOW_ROOT_DIR}/v4"
     ALLOW_DIR_V6="${ALLOW_ROOT_DIR}/v6"
-    [[ "${MAX_DOWNLOAD_JOBS}" =~ ^[1-9][0-9]*$ ]] ||
+    [[ ${MAX_DOWNLOAD_JOBS} =~ ^[1-9][0-9]*$ ]] ||
         die "GEOIP_MAX_DOWNLOAD_JOBS must be a positive integer"
-    [[ "${MAX_DOWNLOAD_RETRIES}" =~ ^[1-9][0-9]*$ ]] ||
+    [[ ${MAX_DOWNLOAD_RETRIES} =~ ^[1-9][0-9]*$ ]] ||
         die "GEOIP_MAX_DOWNLOAD_RETRIES must be a positive integer"
     case "${REQUIRE_IPV6_LISTS}" in
         1 | true) REQUIRE_IPV6_LISTS=true ;;
@@ -138,10 +138,10 @@ normalize_and_validate_country_syntax() {
     ALLOWED_COUNTRIES_SYNTAX="${ALLOWED_COUNTRIES_SYNTAX//[[:space:]]/}"
     ALLOWED_COUNTRIES_SYNTAX="${ALLOWED_COUNTRIES_SYNTAX%%;}"
 
-    [[ -n "${ALLOWED_COUNTRIES_SYNTAX}" ]] || die "Country/Provider syntax (-c) is mandatory."
+    [[ -n ${ALLOWED_COUNTRIES_SYNTAX} ]] || die "Country/Provider syntax (-c) is mandatory."
 
     local syntax_regex='^[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*(;[A-Za-z]+:[A-Za-z]{2}(,[A-Za-z]{2})*)*$'
-    [[ "${ALLOWED_COUNTRIES_SYNTAX}" =~ ${syntax_regex} ]] ||
+    [[ ${ALLOWED_COUNTRIES_SYNTAX} =~ ${syntax_regex} ]] ||
         die "Invalid syntax. Use 'provider:CC,CC;provider2:CC' (example: 'ripe:IT,FR;ipdeny:CN')."
 
     local group provider
@@ -152,7 +152,7 @@ normalize_and_validate_country_syntax() {
         provider="${provider,,}"
         [[ " ${ALLOWED_PROVIDERS[*]} " == *" ${provider} "* ]] ||
             die "Invalid provider '${provider}'. Allowed: ${ALLOWED_PROVIDERS[*]}"
-        [[ "${provider}" != nirsoft || "${REQUIRE_IPV6_LISTS}" == false ]] ||
+        [[ ${provider} != nirsoft || ${REQUIRE_IPV6_LISTS} == false ]] ||
             die "Provider 'nirsoft' is IPv4-only; use -6 false or an IPv6-capable provider."
     done
 }
@@ -214,7 +214,7 @@ validate_generated_list_file() {
     local list_file="$1"
     local validation_rc=0
 
-    [[ -f "${list_file}" && -s "${list_file}" ]] || return 1
+    [[ -f ${list_file} && -s ${list_file} ]] || return 1
     # shellcheck disable=SC2310
     file_has_markup_header "${list_file}" && return 1
 
@@ -405,7 +405,7 @@ restore_missing_expected_lists() {
 
     for basename in "$@"; do
         staging_file="${staging_dir}/${basename}"
-        if [[ -f "${staging_file}" ]]; then
+        if [[ -f ${staging_file} ]]; then
             FRESH_LISTS=$((FRESH_LISTS + 1))
             continue
         fi
@@ -413,7 +413,7 @@ restore_missing_expected_lists() {
         cached_file="${allow_dir}/${basename}"
         # Old RIPE IPv4 CIDRs lost allocation boundaries; only a fresh download
         # can repair them. New RIPE output always contains explicit ranges.
-        if [[ "${family}" == v4 && "${basename}" == *.ripe.list.v4 && -f "${cached_file}" ]] &&
+        if [[ ${family} == v4 && ${basename} == *.ripe.list.v4 && -f ${cached_file} ]] &&
             grep -q / "${cached_file}"; then
             log "WARN" "Legacy RIPE cache requires a fresh download: ${basename}"
             MISSING_EXPECTED_FILES+=("${family}:${basename}")
@@ -497,7 +497,7 @@ _download_country_ipdeny() {
     local V4_OUT_FILE="${STAGING_V4}/${code_lower}.ipdeny.list.v4"
     download_and_validate_simple "${V4_URL}" "${V4_OUT_FILE}" "IPv4 (${code})"
 
-    if [[ "${REQUIRE_IPV6_LISTS}" == true ]]; then
+    if [[ ${REQUIRE_IPV6_LISTS} == true ]]; then
         local V6_URL="https://www.ipdeny.com/ipv6/ipaddresses/aggregated/${code_lower}-aggregated.zone"
         local V6_OUT_FILE="${STAGING_V6}/${code_lower}.ipdeny.list.v6"
         download_and_validate_simple "${V6_URL}" "${V6_OUT_FILE}" "IPv6 (${code})"
@@ -542,7 +542,7 @@ download_provider_ripe() {
     log "INFO" "Using provider: RIPE (Supports IPv4 and IPv6) for ${ripe_countries[*]}"
 
     # 1. Download the database and its checksum (only if not already downloaded)
-    if [[ ! -f "${ripe_data_file}" ]]; then
+    if [[ ! -f ${ripe_data_file} ]]; then
         log "INFO" "Downloading RIPE data file..."
         # shellcheck disable=SC2310
         if ! download_file "${RIPE_URL}/${RIPE_FILE}" "${ripe_data_file}"; then
@@ -572,7 +572,7 @@ download_provider_ripe() {
             return
         fi
         read -r computed_md5 _ <<<"${md5_output}"
-        if [[ "${expected_md5}" != "${computed_md5}" ]]; then
+        if [[ ${expected_md5} != "${computed_md5}" ]]; then
             rm -f "${ripe_data_file}" "${ripe_md5_file}"
             log "WARN" "RIPE MD5 checksum mismatch. Falling back to cached per-country lists where available."
             return
@@ -601,7 +601,7 @@ download_provider_ripe() {
 
         # Ensure temp files are empty/exist
         : >"${temp_v4}"
-        [[ "${REQUIRE_IPV6_LISTS}" == false ]] || : >"${temp_v6}"
+        [[ ${REQUIRE_IPV6_LISTS} == false ]] || : >"${temp_v6}"
 
         temp_v4_files[${code}]="${temp_v4}"
         temp_v6_files[${code}]="${temp_v6}"
@@ -684,7 +684,7 @@ download_provider_ripe() {
         local temp_v6="${temp_v6_files[${code}]}"
 
         validate_and_move_generated_file "${temp_v4}" "${v4_out}" "IPv4 (${code}, RIPE)"
-        if [[ "${REQUIRE_IPV6_LISTS}" == true ]]; then
+        if [[ ${REQUIRE_IPV6_LISTS} == true ]]; then
             validate_and_move_generated_file "${temp_v6}" "${v6_out}" "IPv6 (${code}, RIPE)"
         fi
     done
@@ -751,7 +751,7 @@ main() {
     setup_signal_handlers
     parse_arguments "$@"
     normalize_and_validate_country_syntax
-    if [[ "${CHECK_CONFIG}" == true ]]; then
+    if [[ ${CHECK_CONFIG} == true ]]; then
         printf 'geo_ip_downloader configuration is valid\n'
         return 0
     fi
@@ -761,7 +761,7 @@ main() {
     check_dependencies "${REQUIRED_COMMANDS[@]}"
 
     # dig is required only when DNS_SERVERS is set (early-boot DNS override)
-    if [[ -n "${DNS_SERVERS:-}" ]] && ! command -v dig >/dev/null 2>&1; then
+    if [[ -n ${DNS_SERVERS:-} ]] && ! command -v dig >/dev/null 2>&1; then
         die "DNS_SERVERS is set but 'dig' (bind-tools/dnsutils) is not installed."
     fi
 
@@ -795,7 +795,7 @@ main() {
     IFS=';' read -ra provider_groups <<<"${ALLOWED_COUNTRIES_SYNTAX}"
 
     for group in "${provider_groups[@]}"; do
-        [[ -n "${group}" ]] || continue # Skip empty entries
+        [[ -n ${group} ]] || continue # Skip empty entries
 
         # Split "provider:C1,C2" using parameter expansion
         local provider_name="${group%%:*}"
@@ -814,7 +814,7 @@ main() {
     done
 
     # 7. Check for RIPE-specific dependencies if needed
-    if [[ -n "${provider_country_map[ripe]:-}" ]]; then
+    if [[ -n ${provider_country_map[ripe]:-} ]]; then
         check_dependencies "md5sum"
     fi
 
@@ -826,7 +826,7 @@ main() {
         local -a raw_countries=()
         read -ra raw_countries <<<"${provider_country_map[${provider}]}"
         for code in "${raw_countries[@]}"; do
-            [[ -n "${seen_countries[${code}]:-}" ]] && continue
+            [[ -n ${seen_countries[${code}]:-} ]] && continue
             seen_countries[${code}]=1
             country_array+=("${code}")
         done
@@ -839,7 +839,7 @@ main() {
         for code in "${country_array[@]}"; do
             code_lower="${code,,}"
             expected_v4_files+=("${code_lower}.${provider}.list.v4")
-            if [[ "${REQUIRE_IPV6_LISTS}" == true ]]; then
+            if [[ ${REQUIRE_IPV6_LISTS} == true ]]; then
                 expected_v6_files+=("${code_lower}.${provider}.list.v6")
             fi
         done
@@ -903,6 +903,6 @@ main() {
 }
 
 # Pass all command-line arguments to the main function
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     main "$@"
 fi

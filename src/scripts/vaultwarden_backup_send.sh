@@ -23,8 +23,8 @@ load_environment() {
     local env_file="${VAULTWARDEN_SEND_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] || die "environment file is not readable: ${env_file}"
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] || die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) || die "environment file must not be group/world writable: ${env_file}"
 
@@ -77,19 +77,19 @@ readonly SSH_PORT="${VAULTWARDEN_BACKUP_SSH_PORT:-22}"
 readonly SSH_KNOWN_HOSTS="${VAULTWARDEN_BACKUP_KNOWN_HOSTS:-${HOME}/.ssh/known_hosts}"
 readonly REMOTE_COMMAND="${VAULTWARDEN_BACKUP_REMOTE_COMMAND:-vaultwarden-backup}"
 
-[[ "${DATA_DIR}" == /* ]] || die "VAULTWARDEN_DATA_DIR must be an absolute path"
-[[ -d "${DATA_DIR}" ]] || die "Vaultwarden data directory does not exist: ${DATA_DIR}"
+[[ ${DATA_DIR} == /* ]] || die "VAULTWARDEN_DATA_DIR must be an absolute path"
+[[ -d ${DATA_DIR} ]] || die "Vaultwarden data directory does not exist: ${DATA_DIR}"
 [[ -f "${DATA_DIR}/db.sqlite3" ]] || die "Vaultwarden database not found: ${DATA_DIR}/db.sqlite3"
-[[ -r "${SSH_KEY}" ]] || die "SSH private key is not readable: ${SSH_KEY}"
-[[ -r "${SSH_KNOWN_HOSTS}" ]] || die "SSH known-hosts file is not readable: ${SSH_KNOWN_HOSTS}"
-if [[ ! "${SSH_PORT}" =~ ^[0-9]+$ ]] || ((SSH_PORT < 1 || SSH_PORT > 65535)); then
+[[ -r ${SSH_KEY} ]] || die "SSH private key is not readable: ${SSH_KEY}"
+[[ -r ${SSH_KNOWN_HOSTS} ]] || die "SSH known-hosts file is not readable: ${SSH_KNOWN_HOSTS}"
+if [[ ! ${SSH_PORT} =~ ^[0-9]+$ ]] || ((SSH_PORT < 1 || SSH_PORT > 65535)); then
     die "VAULTWARDEN_BACKUP_SSH_PORT must be between 1 and 65535"
 fi
-[[ "${SSH_TARGET}" != *[[:space:]]* ]] || die "VAULTWARDEN_BACKUP_TARGET must not contain whitespace"
-[[ "${REMOTE_COMMAND}" =~ ^[A-Za-z0-9._/-]+$ ]] ||
+[[ ${SSH_TARGET} != *[[:space:]]* ]] || die "VAULTWARDEN_BACKUP_TARGET must not contain whitespace"
+[[ ${REMOTE_COMMAND} =~ ^[A-Za-z0-9._/-]+$ ]] ||
     die "VAULTWARDEN_BACKUP_REMOTE_COMMAND contains unsupported characters"
 
-if [[ "${check_config}" == true ]]; then
+if [[ ${check_config} == true ]]; then
     printf 'vaultwarden_backup_send.sh configuration is valid\n'
     exit 0
 fi
@@ -112,7 +112,7 @@ mkdir -- "${stage}/data"
 # SQLite's Online Backup API includes committed WAL content without downtime.
 sqlite3 "${DATA_DIR}/db.sqlite3" ".backup '${stage}/data/db.sqlite3'"
 database_check="$(sqlite3 "${stage}/data/db.sqlite3" 'PRAGMA quick_check;')"
-[[ "${database_check}" == "ok" ]] || die "the database snapshot failed SQLite quick_check"
+[[ ${database_check} == "ok" ]] || die "the database snapshot failed SQLite quick_check"
 
 # RSA keys preserve existing JWT sessions. Attachments and Sends are stored
 # outside SQLite, while config.json is optional.

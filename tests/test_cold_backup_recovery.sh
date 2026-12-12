@@ -109,10 +109,10 @@ set +e
 ) >"${TEST_TMP}/cleanup.output" 2>&1
 status=$?
 set -e
-[[ "${status}" != 0 ]]
+[[ ${status} != 0 ]]
 grep -qxF "umount ${TEST_TMP}/ready" "${TEST_TMP}/mutations.calls"
 busy_attempts="$(grep -cFx "umount ${TEST_TMP}/busy" "${TEST_TMP}/mutations.calls")"
-[[ "${busy_attempts}" == 3 ]]
+[[ ${busy_attempts} == 3 ]]
 if grep -Eq 'umount .*-(l|f)' "${TEST_TMP}/mutations.calls"; then
     printf 'cleanup attempted an unsafe detach\n' >&2
     exit 1

@@ -85,20 +85,20 @@ EOF
 
 ensureBashrcFragmentLoaded() {
     local bashrc="$1"
-    local include_line=". \"\${HOME}/.config/linux-scripts/bashrc\""
+    local include_line='. "${HOME}/.config/linux-scripts/bashrc"'
     local temporary
 
-    [[ "${bashrc}" == /* && ! -L "${bashrc}" && ! -d "${bashrc}" ]] || {
+    [[ ${bashrc} == /* && ! -L ${bashrc} && ! -d ${bashrc} ]] || {
         printf 'Unsafe Bash startup file path: %s\n' "${bashrc}" >&2
         return 1
     }
-    if [[ -e "${bashrc}" ]] &&
+    if [[ -e ${bashrc} ]] &&
         grep -Fxq -- "${include_line}" "${bashrc}"; then
         return 0
     fi
 
     temporary="$(mktemp)" || return
-    if [[ -e "${bashrc}" ]] && ! cat -- "${bashrc}" >"${temporary}"; then
+    if [[ -e ${bashrc} ]] && ! cat -- "${bashrc}" >"${temporary}"; then
         rm -f -- "${temporary}"
         return 1
     fi
@@ -118,18 +118,18 @@ configureShellHome() {
     local fragment_dir="${home_dir}/.config/linux-scripts"
     local content owner_group
 
-    [[ "${home_dir}" == /* && -d "${home_dir}" && ! -L "${home_dir}" ]] || {
+    [[ ${home_dir} == /* && -d ${home_dir} && ! -L ${home_dir} ]] || {
         printf 'Shell home must be an absolute real directory: %s\n' \
             "${home_dir}" >&2
         return 1
     }
     owner_group="$(id -gn -- "${owner}")" || return
-    [[ ! -L "${config_dir}" ]] || {
+    [[ ! -L ${config_dir} ]] || {
         printf 'Symbolic-link shell configuration directory rejected: %s\n' \
             "${config_dir}" >&2
         return 1
     }
-    if [[ ! -d "${config_dir}" ]]; then
+    if [[ ! -d ${config_dir} ]]; then
         install -d -m 0755 -- "${config_dir}" || return
         chown -- "${owner}:${owner_group}" "${config_dir}" || return
     fi

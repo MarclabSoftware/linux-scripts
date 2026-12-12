@@ -9,7 +9,7 @@
 # Configuration and shared helpers are provided by init.sh.
 
 parseUserGroupList() {
-    if (($# != 2)) || [[ -z "$2" ]]; then
+    if (($# != 2)) || [[ -z $2 ]]; then
         printf 'parseUserGroupList: expected LIST OUTPUT_ARRAY\n' >&2
         return 2
     fi
@@ -23,7 +23,7 @@ parseUserGroupList() {
     local -a raw_groups=()
 
     output_ref=()
-    [[ -n "${group_list}" ]] || {
+    [[ -n ${group_list} ]] || {
         printf 'CONFIG_USER_GROUPS_TO_ADD must not be empty\n' >&2
         return 1
     }
@@ -32,7 +32,7 @@ parseUserGroupList() {
     for group_name in "${raw_groups[@]}"; do
         group_name="${group_name#"${group_name%%[![:space:]]*}"}"
         group_name="${group_name%"${group_name##*[![:space:]]}"}"
-        [[ "${group_name}" =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$ ]] || {
+        [[ ${group_name} =~ ^[a-zA-Z_][a-zA-Z0-9_.-]*[$]?$ ]] || {
             printf 'Invalid supplementary group name: %s\n' \
                 "${group_name:-<empty>}" >&2
             return 1
@@ -40,12 +40,12 @@ parseUserGroupList() {
 
         duplicate=false
         for known_group in "${output_ref[@]}"; do
-            if [[ "${known_group}" == "${group_name}" ]]; then
+            if [[ ${known_group} == "${group_name}" ]]; then
                 duplicate=true
                 break
             fi
         done
-        [[ "${duplicate}" == true ]] || output_ref+=("${group_name}")
+        [[ ${duplicate} == true ]] || output_ref+=("${group_name}")
     done
 }
 

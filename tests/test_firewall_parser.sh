@@ -55,7 +55,7 @@ USE_BLOCKLIST=true
 TEMP_DIR="${TEST_TMP}"
 for family in v4 v6; do
     prefix=192.0.2. mask=29
-    if [[ "${family}" == v6 ]]; then
+    if [[ ${family} == v6 ]]; then
         prefix=2001:db8::
         mask=125
     fi

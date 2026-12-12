@@ -38,13 +38,13 @@ RESOLVED_TEST_FAIL_EFFECTIVE=false
 systemctl() {
     case "$1" in
         enable)
-            [[ "$2" == --now && "$3" == systemd-resolved.service ]]
+            [[ $2 == --now && $3 == systemd-resolved.service ]]
             ;;
         is-active)
-            [[ "$2" == --quiet && "$3" == systemd-resolved.service ]]
+            [[ $2 == --quiet && $3 == systemd-resolved.service ]]
             ;;
         reload-or-restart)
-            [[ "$2" == systemd-resolved.service ]]
+            [[ $2 == systemd-resolved.service ]]
             printf '%s\n' "$2" >>"${SYSTEMCTL_LOG}"
             ;;
         *)
@@ -54,19 +54,19 @@ systemctl() {
 }
 
 resolvectl() {
-    [[ "$1" == status ]]
+    [[ $1 == status ]]
 }
 
 busctl() {
     local property="${5:-}"
     local value
 
-    [[ "$1" == get-property ]] || return 2
+    [[ $1 == get-property ]] || return 2
     case "${property}" in
         LLMNR) value="${CONFIG_RESOLVED_LLMNR}" ;;
         MulticastDNS) value="${CONFIG_RESOLVED_MULTICAST_DNS}" ;;
         DNSSEC)
-            if [[ "${RESOLVED_TEST_FAIL_EFFECTIVE}" == true ]]; then
+            if [[ ${RESOLVED_TEST_FAIL_EFFECTIVE} == true ]]; then
                 value=yes
             else
                 value="${CONFIG_RESOLVED_DNSSEC}"
@@ -100,20 +100,20 @@ configureSystemdResolved "${drop_in_dir}" "${resolv_conf}" \
 grep -Fx 'DNS=' "${target_config}" >/dev/null
 grep -Fx 'FallbackDNS=' "${target_config}" >/dev/null
 grep -Fx 'MulticastDNS=yes' "${target_config}" >/dev/null
-[[ -L "${resolv_conf}" ]]
+[[ -L ${resolv_conf} ]]
 current_link="$(readlink -- "${resolv_conf}")"
-[[ "${current_link}" == "${runtime_dir}/resolv.conf" ]]
+[[ ${current_link} == "${runtime_dir}/resolv.conf" ]]
 target_mode="$(stat -c '%a' "${target_config}")"
 reload_count="$(grep -cxF systemd-resolved.service "${SYSTEMCTL_LOG}")"
-[[ "${target_mode}" == 644 ]]
-[[ "${reload_count}" == 1 ]]
+[[ ${target_mode} == 644 ]]
+[[ ${reload_count} == 1 ]]
 [[ ! -e "${resolv_conf}.bak" ]]
 
 # Reapplying an already effective policy does not reload the daemon.
 configureSystemdResolved "${drop_in_dir}" "${resolv_conf}" \
     "${runtime_dir}" >/dev/null
 reload_count="$(grep -cxF systemd-resolved.service "${SYSTEMCTL_LOG}")"
-[[ "${reload_count}" == 1 ]]
+[[ ${reload_count} == 1 ]]
 
 # An effective-property mismatch restores both the drop-in and resolv.conf.
 previous_config="$(<"${target_config}")"
@@ -124,9 +124,9 @@ expect_failure configureSystemdResolved "${drop_in_dir}" "${resolv_conf}" \
     "${runtime_dir}"
 [[ "$(<"${target_config}")" == "${previous_config}" ]]
 current_link="$(readlink -- "${resolv_conf}")"
-[[ "${current_link}" == "${previous_link}" ]]
+[[ ${current_link} == "${previous_link}" ]]
 reload_count="$(grep -cxF systemd-resolved.service "${SYSTEMCTL_LOG}")"
-[[ "${reload_count}" == 3 ]]
+[[ ${reload_count} == 3 ]]
 
 if compgen -G "${resolv_conf%/*}/.linux-scripts-resolved.*" >/dev/null; then
     printf 'resolver transaction directory was not removed\n' >&2

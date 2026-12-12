@@ -13,12 +13,12 @@ validateBackupRestoreConfiguration() {
     local variable value
 
     for variable in CONFIG_BACKUP_FILE_PATH CONFIG_BACKUP_RESTORE_DESTINATION; do
-        [[ -v "${variable}" ]] || {
+        [[ -v ${variable} ]] || {
             printf 'Missing %s configuration\n' "${variable}" >&2
             return 1
         }
         value="${!variable}"
-        [[ "${value}" == /* && "${value}" != *[$'\r\n']* ]] || {
+        [[ ${value} == /* && ${value} != *[$'\r\n']* ]] || {
             printf '%s must be a single-line absolute path\n' \
                 "${variable}" >&2
             return 1
@@ -32,7 +32,7 @@ validateBackupArchive() {
     local validation_error=""
     local -a components=()
 
-    [[ -f "${archive}" && -r "${archive}" ]] || {
+    [[ -f ${archive} && -r ${archive} ]] || {
         printf 'Backup archive is not a readable regular file: %s\n' \
             "${archive}" >&2
         return 1
@@ -47,14 +47,14 @@ validateBackupArchive() {
     fi
 
     while IFS= read -r member; do
-        if [[ "${member}" == /* ]]; then
+        if [[ ${member} == /* ]]; then
             validation_error="absolute path: ${member}"
             break
         fi
         member="${member#./}"
         IFS=/ read -r -a components <<<"${member}"
         for component in "${components[@]}"; do
-            if [[ "${component}" == .. ]]; then
+            if [[ ${component} == .. ]]; then
                 validation_error="parent-directory traversal: ${member}"
                 break 2
             fi
@@ -62,7 +62,7 @@ validateBackupArchive() {
     done <"${listing}"
     rm -f -- "${listing}"
 
-    [[ -z "${validation_error}" ]] || {
+    [[ -z ${validation_error} ]] || {
         printf 'Backup archive contains %s\n' "${validation_error}" >&2
         return 1
     }
@@ -78,7 +78,7 @@ restoreBackup() {
     # shellcheck disable=SC2154
     destination="${CONFIG_BACKUP_RESTORE_DESTINATION}"
 
-    [[ -d "${destination}" && ! -L "${destination}" ]] || {
+    [[ -d ${destination} && ! -L ${destination} ]] || {
         printf 'Backup destination is not a real directory: %s\n' \
             "${destination}" >&2
         return 1

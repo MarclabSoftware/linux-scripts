@@ -24,7 +24,7 @@ for mode in index_partial index_markup list_partial no_cache; do
         source_url=https://lists.example/one
         printf '%s\n' "${source_url}" >"${BLOCK_LIST_FILE_NAME}"
         key="$(blocklist_cache_name_from_url "${source_url}")"
-        [[ "${mode}" == no_cache ]] || printf '192.0.2.1\n' >"${BLOCK_LIST_DIR}/${key}"
+        [[ ${mode} == no_cache ]] || printf '192.0.2.1\n' >"${BLOCK_LIST_DIR}/${key}"
         curl() {
             local output="" url=""
             while (($#)); do
@@ -38,7 +38,7 @@ for mode in index_partial index_markup list_partial no_cache; do
                 esac
                 shift
             done
-            if [[ "${url}" == "${BLOCK_LIST_URL}" ]]; then
+            if [[ ${url} == "${BLOCK_LIST_URL}" ]]; then
                 case "${mode}" in
                     index_partial)
                         printf 'https://partial.example/' >"${output}"
@@ -51,16 +51,16 @@ for mode in index_partial index_markup list_partial no_cache; do
                     *) printf '%s\n' "${source_url}" >"${output}" ;;
                 esac
             else
-                [[ "${url}" == "${source_url}" ]] || return 99
+                [[ ${url} == "${source_url}" ]] || return 99
                 printf '198.51.100.9\n' >"${output}"
-                [[ "${mode}" != list_partial && "${mode}" != no_cache ]] || return 18
+                [[ ${mode} != list_partial && ${mode} != no_cache ]] || return 18
             fi
         }
         # shellcheck disable=SC2310
         if download_blocklists >"${TEST_TMP}/${mode}.output" 2>&1; then
-            [[ "${mode}" != no_cache ]]
+            [[ ${mode} != no_cache ]]
         else
-            [[ "${mode}" == no_cache ]]
+            [[ ${mode} == no_cache ]]
         fi
         grep -qxF "${source_url}" "${BLOCK_LIST_FILE_NAME}"
         case "${mode}" in
@@ -83,7 +83,7 @@ done
     printf '192.0.2.1\n' >"${BLOCK_LIST_DIR}/${key}"
     online=1
     curl() {
-        if [[ "${*: -2:1}" == -o && "${online}" == 1 ]]; then
+        if [[ ${*: -2:1} == -o && ${online} == 1 ]]; then
             printf 'https://lists.example/new\n' >"${*: -1}"
             return 0
         fi
@@ -92,7 +92,7 @@ done
     TEMP_DIR="$(mktemp -d "${IP_LIST_DIR}/stage.XXXXXX")"
     # shellcheck disable=SC2310
     if download_blocklists >/dev/null 2>&1; then exit 1; fi
-    [[ ! -e "${BLOCK_LIST_FILE_NAME}" ]]
+    [[ ! -e ${BLOCK_LIST_FILE_NAME} ]]
     grep -Fxq "${old_url}" "${LEGACY_BLOCK_LIST_INDEX}"
     online=0
     TEMP_DIR="$(mktemp -d "${IP_LIST_DIR}/stage.XXXXXX")"
@@ -180,9 +180,9 @@ done
     # shellcheck source=src/scripts/geo_ip_downloader.sh
     source "${REPO_ROOT}/src/scripts/geo_ip_downloader.sh"
     parse_arguments -c ipdeny:IT -6 true -o "${TEST_TMP}/parent-policy"
-    [[ "${REQUIRE_IPV6_LISTS}" == true ]]
-    [[ "${ALLOW_DIR_V4}" == "${TEST_TMP}/parent-policy/v4" ]]
-    [[ "${ALLOW_DIR_V6}" == "${TEST_TMP}/parent-policy/v6" ]]
+    [[ ${REQUIRE_IPV6_LISTS} == true ]]
+    [[ ${ALLOW_DIR_V4} == "${TEST_TMP}/parent-policy/v4" ]]
+    [[ ${ALLOW_DIR_V6} == "${TEST_TMP}/parent-policy/v6" ]]
     printf '0.0.0.0/0\n' >"${TEST_TMP}/dangerous"
     validate_and_move_generated_file "${TEST_TMP}/dangerous" "${TEST_TMP}/published" test \
         2>"${TEST_TMP}/validation.output"
@@ -194,7 +194,7 @@ done
         printf '%s\n' "${entry}" >"${TEST_TMP}/dangerous"
         # shellcheck disable=SC2310
         if validate_generated_list_file "${TEST_TMP}/dangerous"; then exit 1; else status=$?; fi
-        [[ "${status}" == 2 ]]
+        [[ ${status} == 2 ]]
     done
     # Correct syntax in the wrong address family cannot replace a valid cache.
     printf '192.0.2.0/24\n' >"${TEST_TMP}/wrong-family"
@@ -220,7 +220,7 @@ done
     ) >"${TEST_TMP}/missing-ipv6.output" 2>&1
     status=$?
     set -e
-    [[ "${status}" != 0 ]]
+    [[ ${status} != 0 ]]
     grep -Fq 'Required IPv6 allowlist is empty' "${TEST_TMP}/missing-ipv6.output"
 )
 
@@ -238,7 +238,7 @@ for failure in validation application; do
             printf '%s\n' "$*" >>"${TEST_TMP}/nft-${failure}"
             case "$1" in
                 list) return 0 ;;
-                -c) [[ "${failure}" != validation ]] ;;
+                -c) [[ ${failure} != validation ]] ;;
                 -f) return 1 ;;
                 *) exit 90 ;;
             esac
@@ -247,9 +247,9 @@ for failure in validation application; do
     ) >"${TEST_TMP}/error-${failure}" 2>&1
     status=$?
     set -e
-    [[ "${status}" != 0 ]]
+    [[ ${status} != 0 ]]
     grep -Fq 'Existing rules were left untouched.' "${TEST_TMP}/error-${failure}"
-    if [[ "${failure}" == validation ]]; then
+    if [[ ${failure} == validation ]]; then
         if grep -q '^-f ' "${TEST_TMP}/nft-${failure}"; then exit 1; fi
     fi
     if grep -Eq '(flush|destroy|delete)' "${TEST_TMP}/nft-${failure}"; then exit 1; fi
@@ -266,7 +266,7 @@ done
     }
     _download_country_ipdeny IT
     request_count="$(wc -l <"${TEST_TMP}/requested")"
-    [[ "${request_count}" == 1 ]]
+    [[ ${request_count} == 1 ]]
     ! grep -q '/ipv6/' "${TEST_TMP}/requested"
 )
 

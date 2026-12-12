@@ -11,8 +11,8 @@
 validateDockerComposeConfiguration() {
     local compose_file="${CONFIG_DOCKER_COMPOSE_FILE_PATH:-}"
 
-    [[ "${compose_file}" == /* &&
-        "${compose_file}" != *[$'\r\n']* ]] || {
+    [[ ${compose_file} == /* &&
+        ${compose_file} != *[$'\r\n']* ]] || {
         printf 'CONFIG_DOCKER_COMPOSE_FILE_PATH must be a single-line absolute path\n' >&2
         return 1
     }
@@ -25,7 +25,7 @@ startDockerCompose() {
     validateDockerComposeConfiguration || return
     checkCommand docker || return
     compose_file="${CONFIG_DOCKER_COMPOSE_FILE_PATH}"
-    [[ -f "${compose_file}" && -r "${compose_file}" ]] || {
+    [[ -f ${compose_file} && -r ${compose_file} ]] || {
         printf 'Compose file is not a readable regular file: %s\n' \
             "${compose_file}" >&2
         return 1

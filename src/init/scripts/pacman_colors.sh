@@ -12,7 +12,7 @@ setPacmanColors() {
 
     printf '\nEnabling Pacman colored output\n'
 
-    if [[ ! -f "${pacman_conf_f}" ]]; then
+    if [[ ! -f ${pacman_conf_f} ]]; then
         printf '%s not found, cannot continue\n' "${pacman_conf_f}" >&2
         return 1
     fi
@@ -32,7 +32,7 @@ setPacmanColors() {
 
     # Preserve the original configuration only once. Re-running provisioning
     # must not replace that recovery copy with an already modified file.
-    if [[ ! -e "${backup_f}" ]]; then
+    if [[ ! -e ${backup_f} ]]; then
         cp -a -- "${pacman_conf_f}" "${backup_f}"
         printf 'Original Pacman configuration backed up at %s\n' "${backup_f}"
     fi

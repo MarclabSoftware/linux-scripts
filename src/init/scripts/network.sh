@@ -33,22 +33,22 @@ validateNetworkConfiguration() {
         CONFIG_NETWORK_CONGESTION_CONTROL \
         CONFIG_NETWORK_DEFAULT_QDISC; do
         value="${!setting:-}"
-        [[ "${value}" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || {
+        [[ ${value} =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]] || {
             printf '%s must be a kernel algorithm name\n' "${setting}" >&2
             return 1
         }
     done
 
     value="${CONFIG_NETWORK_RESERVED_PORTS:-}"
-    [[ -z "${value}" ]] && return 0
-    [[ "${value}" =~ ^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$ ]] || {
+    [[ -z ${value} ]] && return 0
+    [[ ${value} =~ ^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$ ]] || {
         printf 'CONFIG_NETWORK_RESERVED_PORTS must contain comma-separated ports or ranges\n' >&2
         return 1
     }
 
     IFS=, read -r -a port_items <<<"${value}"
     for port_item in "${port_items[@]}"; do
-        [[ "${port_item}" =~ ^([0-9]{1,5})(-([0-9]{1,5}))?$ ]]
+        [[ ${port_item} =~ ^([0-9]{1,5})(-([0-9]{1,5}))?$ ]]
         port_start=$((10#${BASH_REMATCH[1]}))
         port_end="${BASH_REMATCH[3]:-${port_start}}"
         port_end=$((10#${port_end}))
@@ -103,7 +103,7 @@ configureNetwork() {
     local legacy_conf
     local -a legacy_confs=()
 
-    [[ -z "${root}" || "${root}" == /* ]] || {
+    [[ -z ${root} || ${root} == /* ]] || {
         printf 'configureNetwork: test root must be absolute\n' >&2
         return 2
     }
@@ -117,15 +117,15 @@ configureNetwork() {
 
     validateNetworkConfiguration
     checkCommand sysctl
-    if [[ -z "${root}" ]]; then
+    if [[ -z ${root} ]]; then
         ensureCongestionControlAvailable "${congestion_control}"
     fi
 
     # shellcheck disable=SC2154
-    [[ "${CONFIG_NETWORK_IPV4_FORWARDING}" == true ]] && ipv4_forwarding=1
+    [[ ${CONFIG_NETWORK_IPV4_FORWARDING} == true ]] && ipv4_forwarding=1
     # shellcheck disable=SC2154
-    [[ "${CONFIG_NETWORK_IPV6_FORWARDING}" == true ]] && ipv6_forwarding=1
-    if [[ -n "${reserved_port_spec}" ]]; then
+    [[ ${CONFIG_NETWORK_IPV6_FORWARDING} == true ]] && ipv6_forwarding=1
+    if [[ -n ${reserved_port_spec} ]]; then
         configuration+=(
             '# Keep service ports out of automatic ephemeral allocation.'
             "net.ipv4.ip_local_reserved_ports = ${reserved_port_spec}"

@@ -23,8 +23,8 @@ load_environment() {
     local env_file="${VAULTWARDEN_RECOVERY_ENV_FILE:-${DEFAULT_ENV_FILE}}"
     local env_mode
 
-    [[ -e "${env_file}" ]] || return 0
-    [[ -f "${env_file}" && -r "${env_file}" ]] || die "environment file is not readable: ${env_file}"
+    [[ -e ${env_file} ]] || return 0
+    [[ -f ${env_file} && -r ${env_file} ]] || die "environment file is not readable: ${env_file}"
     env_mode="$(stat -c '%a' "${env_file}")"
     (((8#${env_mode} & 8#022) == 0)) || die "environment file must not be group/world writable: ${env_file}"
 
@@ -52,7 +52,7 @@ Configuration: vaultwarden_recovery.env or VAULTWARDEN_RECOVERY_ENV_FILE.
 EOF
 }
 
-if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+if [[ ${1:-} == "--help" || ${1:-} == "-h" ]]; then
     usage
     exit 0
 fi
@@ -70,13 +70,13 @@ readonly COMPOSE_FILE="${VAULTWARDEN_COMPOSE_FILE:-${STACK_DIR}/compose.yaml}"
 readonly SERVICE_NAME="${VAULTWARDEN_SERVICE_NAME:-vaultwarden}"
 readonly HEALTH_TIMEOUT_SECONDS="${VAULTWARDEN_HEALTH_TIMEOUT_SECONDS:-60}"
 
-[[ "${BACKUP_ROOT}" == /* && "${STACK_DIR}" == /* && "${DATA_DIR}" == /* && "${COMPOSE_FILE}" == /* ]] ||
+[[ ${BACKUP_ROOT} == /* && ${STACK_DIR} == /* && ${DATA_DIR} == /* && ${COMPOSE_FILE} == /* ]] ||
     die "backup, stack, data and compose paths must be absolute"
-[[ "${SERVICE_NAME}" =~ ^[A-Za-z0-9_.-]+$ ]] || die "VAULTWARDEN_SERVICE_NAME is invalid"
-[[ "${HEALTH_TIMEOUT_SECONDS}" =~ ^[1-9][0-9]*$ ]] ||
+[[ ${SERVICE_NAME} =~ ^[A-Za-z0-9_.-]+$ ]] || die "VAULTWARDEN_SERVICE_NAME is invalid"
+[[ ${HEALTH_TIMEOUT_SECONDS} =~ ^[1-9][0-9]*$ ]] ||
     die "VAULTWARDEN_HEALTH_TIMEOUT_SECONDS must be a positive integer"
 
-if [[ "${1:-}" == "--check-config" ]]; then
+if [[ ${1:-} == "--check-config" ]]; then
     [[ $# -eq 1 ]] || die "--check-config does not accept additional arguments"
     printf 'vaultwarden_restore.sh configuration is valid\n'
     exit 0
@@ -88,11 +88,11 @@ done
 
 DATA_DIR="$(realpath -m -- "${DATA_DIR}")"
 readonly DATA_DIR
-[[ "${DATA_DIR}" != / ]] || die "the filesystem root cannot be a data directory"
-[[ ! -e "${DATA_DIR}" || -d "${DATA_DIR}" ]] || die "data path is not a directory"
+[[ ${DATA_DIR} != / ]] || die "the filesystem root cannot be a data directory"
+[[ ! -e ${DATA_DIR} || -d ${DATA_DIR} ]] || die "data path is not a directory"
 readonly DATA_PARENT="${DATA_DIR%/*}"
 readonly DATA_NAME="${DATA_DIR##*/}"
-[[ -d "${DATA_PARENT:-/}" ]] || die "data parent directory does not exist"
+[[ -d ${DATA_PARENT:-/} ]] || die "data parent directory does not exist"
 
 # Keep the selected snapshot alive while receiver retention is running.
 # Acquire locks in the same order as the receiver: receive, then standby.
@@ -110,7 +110,7 @@ verify_snapshot() {
         sha256sum --check --strict SHA256SUMS >/dev/null
     ) || die "snapshot checksum verification failed"
     database_check="$(sqlite3 "${source}/data/db.sqlite3" 'PRAGMA integrity_check;')"
-    [[ "${database_check}" == "ok" ]] || die "snapshot failed SQLite integrity_check"
+    [[ ${database_check} == "ok" ]] || die "snapshot failed SQLite integrity_check"
 }
 
 stage_snapshot() {
@@ -121,7 +121,7 @@ stage_snapshot() {
     cp -a -- "${source}/data/." "${destination}/" || return
     rm -f -- "${destination}/db.sqlite3-wal" "${destination}/db.sqlite3-shm" || return
     database_check="$(sqlite3 "${destination}/db.sqlite3" 'PRAGMA integrity_check;')" || return
-    [[ "${database_check}" == "ok" ]] || die "staged database failed SQLite integrity_check"
+    [[ ${database_check} == "ok" ]] || die "staged database failed SQLite integrity_check"
 }
 
 verify_only=false
@@ -135,17 +135,17 @@ esac
 [[ $# -le 1 ]] || die "too many arguments"
 requested="${1:-latest}"
 
-if [[ "${requested}" == "latest" ]]; then
+if [[ ${requested} == "latest" ]]; then
     snapshot="$(readlink -f "${BACKUP_ROOT}/latest")"
 else
-    [[ "${requested}" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "snapshot ID is invalid"
+    [[ ${requested} =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || die "snapshot ID is invalid"
     snapshot="${SNAPSHOTS_DIR}/${requested}"
 fi
 case "${snapshot}" in
     "${SNAPSHOTS_DIR}"/*) ;;
     *) die "snapshot resolves outside the snapshots directory" ;;
 esac
-[[ -d "${snapshot}" ]] || die "snapshot does not exist: ${requested}"
+[[ -d ${snapshot} ]] || die "snapshot does not exist: ${requested}"
 verify_snapshot "${snapshot}"
 
 snapshot_id="$(basename -- "${snapshot}")"
@@ -157,7 +157,7 @@ if "${verify_only}"; then
     exit 0
 fi
 
-[[ -f "${COMPOSE_FILE}" ]] || die "compose file does not exist: ${COMPOSE_FILE}"
+[[ -f ${COMPOSE_FILE} ]] || die "compose file does not exist: ${COMPOSE_FILE}"
 require_command docker
 exec 9>"${BACKUP_ROOT}/standby.lock"
 flock -n 9 || die "another restore or standby refresh is already running"
@@ -181,7 +181,7 @@ wait_for_service() {
 
     # shellcheck disable=SC2310
     container="$(run_compose ps -q "${SERVICE_NAME}")" || return
-    [[ -n "${container}" && "${container}" != *$'\n'* ]] || return 1
+    [[ -n ${container} && ${container} != *$'\n'* ]] || return 1
     for ((attempt = 1; attempt <= HEALTH_TIMEOUT_SECONDS; attempt++)); do
         status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else if .State.Running}}running{{else}}stopped{{end}}' "${container}")" || return
         case "${status}" in
@@ -198,17 +198,17 @@ wait_for_service() {
 restore_previous() {
     # Directory presence records successful atomic moves even if a signal
     # arrives before the next shell assignment can run.
-    if [[ -d "${rollback}" || ! -d "${stage}" ]]; then
+    if [[ -d ${rollback} || ! -d ${stage} ]]; then
         # shellcheck disable=SC2310
         run_compose stop "${SERVICE_NAME}" || return
-        if [[ ! -d "${stage}" && -e "${DATA_DIR}" ]]; then
+        if [[ ! -d ${stage} && -e ${DATA_DIR} ]]; then
             mv -T -- "${DATA_DIR}" "${failed}" || return
         fi
-        if [[ -d "${rollback}" ]]; then
+        if [[ -d ${rollback} ]]; then
             mv -T -- "${rollback}" "${DATA_DIR}" || return
         fi
     fi
-    if [[ "${previous_running}" == true ]]; then
+    if [[ ${previous_running} == true ]]; then
         # shellcheck disable=SC2310
         run_compose up -d "${SERVICE_NAME}" || return
         # shellcheck disable=SC2310
@@ -221,7 +221,7 @@ restore_previous() {
 finish_restore() {
     local status=$?
     trap - EXIT HUP INT TERM
-    if [[ "${transaction_started}" == true && "${committed}" != true ]]; then
+    if [[ ${transaction_started} == true && ${committed} != true ]]; then
         # The original failure must stay visible even when rollback succeeds.
         status=1
         # shellcheck disable=SC2310
@@ -233,7 +233,7 @@ finish_restore() {
         fi
     fi
     rm -rf -- "${stage}" || status=1
-    if [[ -d "${rollback}" || -d "${failed}" ]]; then
+    if [[ -d ${rollback} || -d ${failed} ]]; then
         printf 'recovery files retained at %s\n' "${transaction_dir}" >&2
     else
         rmdir -- "${transaction_dir}" || status=1
@@ -251,11 +251,11 @@ stage_snapshot "${snapshot}" "${stage}"
 # shellcheck disable=SC2310
 previous_containers="$(run_compose ps --status running -q "${SERVICE_NAME}")" ||
     die "cannot determine the previous service state"
-[[ -z "${previous_containers}" ]] || previous_running=true
+[[ -z ${previous_containers} ]] || previous_running=true
 
 transaction_started=true
 run_compose stop "${SERVICE_NAME}"
-[[ ! -e "${DATA_DIR}" ]] || mv -T -- "${DATA_DIR}" "${rollback}"
+[[ ! -e ${DATA_DIR} ]] || mv -T -- "${DATA_DIR}" "${rollback}"
 mv -T -- "${stage}" "${DATA_DIR}"
 run_compose up -d "${SERVICE_NAME}"
 # wait_for_service checks every operation without relying on errexit.

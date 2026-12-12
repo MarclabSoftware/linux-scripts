@@ -69,11 +69,11 @@ CONFIG_RPI_EEPROM_RELEASE="latest"
 configureRpiEeprom "${eeprom_defaults}" >/dev/null
 grep -qxF 'FIRMWARE_RELEASE_STATUS="latest"' "${eeprom_defaults}"
 assignment_count="$(grep -c '^FIRMWARE_RELEASE_STATUS=' "${eeprom_defaults}")"
-[[ "${assignment_count}" == 1 ]]
+[[ ${assignment_count} == 1 ]]
 grep -qxF 'OTHER_SETTING=1' "${eeprom_defaults}"
 grep -qxF -- '-a' "${TEST_TMP}/eeprom-command.log"
 eeprom_mode="$(stat -c '%a' -- "${eeprom_defaults}")"
-[[ "${eeprom_mode}" == 644 ]]
+[[ ${eeprom_mode} == 644 ]]
 
 boot_config="${TEST_TMP}/boot/firmware/config.txt"
 mkdir -p -- "${boot_config%/*}"
@@ -89,18 +89,18 @@ grep -qxF '# Managed by linux-scripts init.' "${fragment}"
 grep -qxF 'dtoverlay=disable-wifi-pi5' "${fragment}"
 grep -qxF 'arm_freq_min=600' "${fragment}"
 all_filter_count="$(grep -cFx '[all]' "${fragment}")"
-[[ "${all_filter_count}" == 2 ]]
+[[ ${all_filter_count} == 2 ]]
 grep -qxF "include ${RPI_MANAGED_BOOT_FRAGMENT}" "${boot_config}"
 fragment_mode="$(stat -c '%a' -- "${fragment}")"
 boot_config_mode="$(stat -c '%a' -- "${boot_config}")"
-[[ "${fragment_mode}" == 644 ]]
-[[ "${boot_config_mode}" == 644 ]]
+[[ ${fragment_mode} == 644 ]]
+[[ ${boot_config_mode} == 644 ]]
 
 # Reapplying the same configuration must not duplicate the include.
 configureRpiBoot "${boot_config}" >/dev/null
 include_count="$(
     grep -cFx "include ${RPI_MANAGED_BOOT_FRAGMENT}" "${boot_config}"
 )"
-[[ "${include_count}" == 1 ]]
+[[ ${include_count} == 1 ]]
 
 printf 'init Raspberry Pi tests passed\n'

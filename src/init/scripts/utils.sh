@@ -16,17 +16,17 @@ checkSU() {
 
 # Return success when the named configuration variable exists and is non-empty.
 checkConfig() {
-    if (($# != 1)) || [[ -z "$1" ]]; then
+    if (($# != 1)) || [[ -z $1 ]]; then
         printf 'checkConfig: expected one configuration variable name\n' >&2
         return 2
     fi
 
     local config_name="$1"
-    if [[ ! "${config_name}" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
+    if [[ ! ${config_name} =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
         printf 'checkConfig: invalid variable name: %s\n' "${config_name}" >&2
         return 2
     fi
-    if [[ ! -v "${config_name}" || -z "${!config_name}" ]]; then
+    if [[ ! -v ${config_name} || -z ${!config_name} ]]; then
         printf 'Missing or empty %s configuration\n' "${config_name}" >&2
         return 1
     fi
@@ -34,7 +34,7 @@ checkConfig() {
 
 # Return success when the requested command is available.
 checkCommand() {
-    if (($# != 1)) || [[ -z "$1" ]]; then
+    if (($# != 1)) || [[ -z $1 ]]; then
         printf 'checkCommand: expected one command name\n' >&2
         return 2
     fi
@@ -47,7 +47,7 @@ checkCommand() {
 # Validate a conservative Docker network name before passing it to the CLI.
 validateDockerNetworkName() {
     if (($# != 1)) ||
-        [[ ! "$1" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
+        [[ ! $1 =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
         printf 'Docker network names must use letters, digits, dot, underscore or hyphen\n' >&2
         return 1
     fi
@@ -57,7 +57,7 @@ validateDockerNetworkName() {
 # Refuse symbolic-link targets so a privileged provisioning run cannot be
 # redirected outside the intended configuration path.
 installConfigFile() {
-    if (($# != 1)) || [[ "$1" != /* ]]; then
+    if (($# != 1)) || [[ $1 != /* ]]; then
         printf 'installConfigFile: expected one absolute target path\n' >&2
         return 2
     fi
@@ -66,18 +66,18 @@ installConfigFile() {
     local target_dir="${target%/*}"
     local temporary
 
-    [[ -n "${target_dir}" ]] || target_dir="/"
-    [[ ! -d "${target}" ]] || {
+    [[ -n ${target_dir} ]] || target_dir="/"
+    [[ ! -d ${target} ]] || {
         printf 'installConfigFile: target is a directory: %s\n' \
             "${target}" >&2
         return 1
     }
-    [[ ! -L "${target}" ]] || {
+    [[ ! -L ${target} ]] || {
         printf 'installConfigFile: symbolic-link target rejected: %s\n' \
             "${target}" >&2
         return 1
     }
-    if [[ ! -d "${target_dir}" ]]; then
+    if [[ ! -d ${target_dir} ]]; then
         install -d -m 0755 -- "${target_dir}" || return
     fi
 
@@ -105,13 +105,13 @@ isRaspberryPi() {
 
     local model_file="${1:-/proc/device-tree/model}"
 
-    [[ -r "${model_file}" ]] &&
+    [[ -r ${model_file} ]] &&
         grep -aFq 'Raspberry Pi ' "${model_file}"
 }
 
 # Return success when the account exists and does not have UID 0.
 isNormalUser() {
-    if (($# != 1)) || [[ -z "$1" ]]; then
+    if (($# != 1)) || [[ -z $1 ]]; then
         return 1
     fi
 
@@ -123,7 +123,7 @@ isNormalUser() {
 # Enable a systemd unit and optionally start it immediately.
 # Arguments: UNIT [true|false]
 enableService() {
-    if (($# < 1 || $# > 2)) || [[ -z "$1" ]]; then
+    if (($# < 1 || $# > 2)) || [[ -z $1 ]]; then
         printf 'enableService: expected UNIT [true|false]\n' >&2
         return 2
     fi
