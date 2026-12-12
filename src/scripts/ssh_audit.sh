@@ -60,8 +60,14 @@ check_dependencies() {
 }
 
 update_repository() {
+    local origin revision
     if [[ -d "${TOOL_DIR}/.git" ]]; then
-        (cd "${TOOL_DIR}" && git pull --ff-only --depth 1 --no-tags) ||
+        origin=$(git -C "${TOOL_DIR}" remote get-url origin) || exit 1
+        [[ ${origin} == "${GIT_URL}" ]] || {
+            log "ERROR" "Unexpected ssh-audit cache origin"
+            exit 1
+        }
+        git -C "${TOOL_DIR}" pull --ff-only --depth 1 --no-tags origin ||
             {
                 log "ERROR" "Failed to update repository"
                 exit 1
@@ -77,6 +83,8 @@ update_repository() {
                 exit 1
             }
     fi
+    revision=$(git -C "${TOOL_DIR}" rev-parse --verify HEAD) || exit 1
+    log "INFO" "Using ssh-audit revision ${revision}"
 }
 
 main() {

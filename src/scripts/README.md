@@ -116,6 +116,9 @@ The two coordinator URLs and their SHA-256 digests are paired in
 Update URL and digest together. Recovery images need release digests too. A
 failed download or checksum aborts before stopping containers. Use one working
 directory and account for updates so all runs share the device lock.
+The AUR installers and SSH audit verify the cached origin and report the Git
+revision. Check for an older pigpiod `override.conf` before using the named
+`90-linux-scripts.conf` drop-in. The installer restarts the daemon.
 
 
 ## Firewall

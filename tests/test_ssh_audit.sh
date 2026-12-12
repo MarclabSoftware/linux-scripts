@@ -16,6 +16,11 @@ mkdir -p -- "${tool_dir}/.git" "${fake_bin}"
 cat >"${fake_bin}/git" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${GIT_ARGS_LOG}"
+case "$*" in
+    *"remote get-url origin") printf '%s\n' "${FAKE_ORIGIN:-https://github.com/jtesta/ssh-audit.git}" ;;
+    *"rev-parse --verify HEAD") printf 'abc123\n' ;;
+    *) ;;
+esac
 exit "${GIT_TEST_STATUS:-0}"
 EOF
 
@@ -36,9 +41,11 @@ export PATH="${fake_bin}:${PATH}"
 export SSH_AUDIT_TOOL_DIR="${tool_dir}"
 export SSH_CONNECTION='198.51.100.10 54321 192.0.2.10 2222'
 
+if FAKE_ORIGIN=https://example.invalid "${REPO_ROOT}/src/scripts/ssh_audit.sh" >/dev/null 2>&1; then exit 1; fi
+[[ ! -e ${AUDIT_ARGS_LOG} ]]
 AUDIT_TEST_STATUS=2 "${REPO_ROOT}/src/scripts/ssh_audit.sh" >/dev/null 2>&1
 [[ $(<"${AUDIT_ARGS_LOG}") == $'-4\n-p\n2222\nlocalhost' ]]
-grep -Fx 'pull --ff-only --depth 1 --no-tags' "${GIT_ARGS_LOG}" >/dev/null
+grep -Fx -- "-C ${tool_dir} pull --ff-only --depth 1 --no-tags origin" "${GIT_ARGS_LOG}" >/dev/null
 
 AUDIT_TEST_STATUS=3 "${REPO_ROOT}/src/scripts/ssh_audit.sh" >/dev/null 2>&1
 

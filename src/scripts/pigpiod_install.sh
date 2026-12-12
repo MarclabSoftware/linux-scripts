@@ -64,12 +64,16 @@ done
 package_dir="${AUR_CACHE_DIR}/pigpio"
 mkdir -p -- "${AUR_CACHE_DIR}"
 if [[ -d "${package_dir}/.git" ]]; then
-    git -C "${package_dir}" pull --ff-only
+    origin=$(git -C "${package_dir}" remote get-url origin)
+    [[ ${origin} == "${AUR_URL}" ]] || die "unexpected AUR cache origin"
+    git -C "${package_dir}" pull --ff-only origin
 elif [[ -e ${package_dir} ]]; then
     die "package path exists but is not a Git checkout: ${package_dir}"
 else
     git clone -- "${AUR_URL}" "${package_dir}"
 fi
+revision=$(git -C "${package_dir}" rev-parse --verify HEAD)
+printf 'Building AUR revision %s\n' "${revision}" >&2
 
 (
     cd -- "${package_dir}"
@@ -85,7 +89,9 @@ ExecStart=/usr/bin/pigpiod -s ${SAMPLE_INTERVAL}
 EOF
 
 sudo install -D -m 0644 -- "${drop_in}" \
-    /etc/systemd/system/pigpiod.service.d/override.conf
+    /etc/systemd/system/pigpiod.service.d/90-linux-scripts.conf
 sudo systemctl daemon-reload
-sudo systemctl enable --now pigpiod.service
+sudo systemctl enable pigpiod.service
+sudo systemctl restart pigpiod.service
+sudo systemctl is-active --quiet pigpiod.service
 printf 'pigpiod installed with a %s microsecond sample interval\n' "${SAMPLE_INTERVAL}"

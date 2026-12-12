@@ -53,12 +53,16 @@ done
 package_dir="${AUR_CACHE_DIR}/argonone-c-git"
 mkdir -p -- "${AUR_CACHE_DIR}"
 if [[ -d "${package_dir}/.git" ]]; then
-    git -C "${package_dir}" pull --ff-only
+    origin=$(git -C "${package_dir}" remote get-url origin)
+    [[ ${origin} == "${AUR_URL}" ]] || die "unexpected AUR cache origin"
+    git -C "${package_dir}" pull --ff-only origin
 elif [[ -e ${package_dir} ]]; then
     die "package path exists but is not a Git checkout: ${package_dir}"
 else
     git clone -- "${AUR_URL}" "${package_dir}"
 fi
+revision=$(git -C "${package_dir}" rev-parse --verify HEAD)
+printf 'Building AUR revision %s\n' "${revision}" >&2
 
 (
     cd -- "${package_dir}"
