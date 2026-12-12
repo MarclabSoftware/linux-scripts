@@ -38,6 +38,7 @@ case ${SSH_TEST_MODE:-online} in
     online) printf 'fresh-token\n' ;;
     offline) exit 255 ;;
     remote-error) exit 42 ;;
+    empty) exit 0 ;;
     *) exit 99 ;;
 esac
 EOF
@@ -88,6 +89,10 @@ SSH_TEST_MODE=offline WEBOS_ENV_FILE="${webos_env}" \
 token_size="$(stat -c '%s' "${TEST_TMP}/state/token")"
 [[ ${token_size} == 12 ]]
 
+for mode in remote-error empty; do
+    if SSH_TEST_MODE="${mode}" WEBOS_ENV_FILE="${webos_env}" \
+        "${REPO_ROOT}/src/scripts/webos_devmode.sh" >/dev/null 2>&1; then exit 1; fi
+done
 rm -f -- "${TEST_TMP}/state/token"
 set +e
 SSH_TEST_MODE=offline WEBOS_ENV_FILE="${webos_env}" \
@@ -125,3 +130,19 @@ POWER_STATE_ENV_FILE="${power_env}" \
     grep -Fx 'power_state configuration is valid' >/dev/null
 
 printf 'webOS and power configuration tests passed\n'
+
+if WEBOS_ENV_FILE="${webos_env}" "${REPO_ROOT}/src/scripts/webos_devmode.sh" --check-config extra 2>/dev/null; then exit 1; fi
+if POWER_STATE_ENV_FILE="${power_env}" "${REPO_ROOT}/src/scripts/power_state.sh" --check-config extra 2>/dev/null; then exit 1; fi
+cat >"${fake_bin}/mosquitto_pub" <<'EOF'
+#!/bin/sh
+set -eu
+cat >>"$POWER_TEST_LOG"
+printf '0\n' >"$POWER_TEST_STATE"
+EOF
+chmod 0700 -- "${fake_bin}/mosquitto_pub"
+POWER_TEST_LOG="${TEST_TMP}/mqtt" POWER_TEST_STATE="${state_file}" POWER_STATE_ENV_FILE="${power_env}" \
+    "${REPO_ROOT}/src/scripts/power_state.sh"
+printf '1\n0\n' >"${TEST_TMP}/expected"
+cmp -- "${TEST_TMP}/mqtt" "${TEST_TMP}/expected"
+chmod 0644 "${options_file}"
+if POWER_STATE_ENV_FILE="${power_env}" "${REPO_ROOT}/src/scripts/power_state.sh" --check-config 2>/dev/null; then exit 1; fi

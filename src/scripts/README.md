@@ -108,6 +108,7 @@ Failed restore attempts recover the previous data and initial running/stopped
 state when possible. Failed rollback retains the named transaction directory;
 do not remove it until the active data and container state have been verified.
 `--verify` does not require Docker or change the live data directory.
+
 ## Device updates and service accounts
 
 The two coordinator URLs and their SHA-256 digests are paired in
@@ -120,6 +121,9 @@ The AUR installers and SSH audit verify the cached origin and report the Git
 revision. Check for an older pigpiod `override.conf` before using the named
 `90-linux-scripts.conf` drop-in. The installer restarts the daemon.
 
+The MQTT options file must belong to the publisher, have no group or other
+access and be a regular file. webOS reuses a saved token only for SSH exit 255.
+An empty token or failed remote command needs attention even with a cache.
 
 ## Firewall
 

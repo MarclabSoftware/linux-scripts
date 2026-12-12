@@ -81,11 +81,12 @@ done
 
 case "${1:-}" in
     --check-config)
+        (($# == 1)) || die "--check-config accepts no additional arguments"
         [[ -r ${PRIVATE_KEY} ]] || die "private key is not readable: ${PRIVATE_KEY}"
         printf 'webos_devmode configuration is valid\n'
         exit 0
         ;;
-    "") ;;
+    "") (($# == 0)) || die "unexpected arguments" ;;
     *) die "unknown argument: $1" ;;
 esac
 
@@ -93,8 +94,8 @@ require_command curl
 require_command ssh
 [[ -r ${PRIVATE_KEY} ]] || die "private key is not readable: ${PRIVATE_KEY}"
 
+# umask 077 limits newly created directories, including intermediate parents.
 mkdir -p -- "${TOKEN_CACHE%/*}" "${KNOWN_HOSTS%/*}"
-chmod 0700 -- "${TOKEN_CACHE%/*}" "${KNOWN_HOSTS%/*}"
 
 ssh_status=0
 session_token="$(
@@ -115,7 +116,7 @@ session_token="$(
 
 if ((ssh_status == 0)) && [[ -n ${session_token} ]]; then
     :
-elif [[ -r ${TOKEN_CACHE} ]]; then
+elif ((ssh_status == 255)) && [[ -f ${TOKEN_CACHE} && ! -L ${TOKEN_CACHE} && -r ${TOKEN_CACHE} ]]; then
     session_token="$(<"${TOKEN_CACHE}")"
 elif ((ssh_status == 255)); then
     printf '%s\n' \
